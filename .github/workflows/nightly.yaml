@@ -153,7 +153,7 @@ jobs:
       # Send result to Slack channel #ai-hub-apps
       - name: Send Slack Notification
         id: slack_notification
-        uses: slackapi/slack-github-action@v4.0.0
+        uses: slackapi/slack-github-action@v4.1.0
         env:
           # when test_on_device_apps skips, result_payload is empty and fromJson() would fail.
           RESULT_PAYLOAD: ${{ needs.test_on_device_apps.outputs.result_payload || '{"summary":{"passed":"n/a","failed":"n/a","skipped":"n/a"}}' }}
@@ -176,7 +176,7 @@ jobs:
     runs-on: aihub-apps-ubuntu-2404-ec2
     steps:
       - name: Send Slack Notification
-        uses: slackapi/slack-github-action@v4.0.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
           method: chat.postMessage
           token: ${{ secrets.SLACK_NOTIFIER_TOKEN }}
