@@ -97,7 +97,7 @@ __NOTE: Some of these apps will run without NPU acceleration on non-Snapdragon®
 <!-- IMSDK_APPS -->
 ## _IMSDK_ App Directory
 
-[Getting started with QIMSDK](https://imsdkdocs.qualcomm.com/): Qualcomm® Intelligent Multimedia SDK (IM SDK) is a comprehensive, unified development platform designed to accelerate the creation of next-generation AI and multimedia applications on Qualcomm® IoT platforms.
+[Getting started with QIM SDK](https://imsdkdocs.qualcomm.com/): Qualcomm® Intelligent Multimedia SDK (QIM SDK) is a comprehensive, unified development platform designed to accelerate the creation of next-generation AI and multimedia applications on Qualcomm® IoT platforms.
 
 | Task | Language | Inference API | Special Tags |
 | -- | -- | -- | -- |

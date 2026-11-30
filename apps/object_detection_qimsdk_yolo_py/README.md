@@ -1,6 +1,6 @@
 # Object Detection with QIM SDK
 
-A configurable version of the QIMSDK reference object-detection app that
+A configurable version of the QIM SDK reference object-detection app that
 uses a **custom Python postprocess callback** (manual tensor decode + NMS +
 detection population) instead of the built-in `qtimlpostprocess` module.
 

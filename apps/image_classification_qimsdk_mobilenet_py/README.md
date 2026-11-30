@@ -1,6 +1,6 @@
 # Image Classification with QIM SDK
 
-A sample application using QIMSDK Python app builder for image classification
+A sample application using QIM SDK Python app builder for image classification
 via TFLite Runtime. It combines hardware-accelerated video decoding and encoding,
 GPU preprocessing, and AI inference on the NPU with native
 `qtimlpostprocess module=mobilenet`. File or USB camera input can be saved as

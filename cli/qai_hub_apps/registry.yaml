@@ -171,7 +171,7 @@ apps:
   id: image_classification_qimsdk_mobilenet_py
   status: published
   headline: Image Classification with QIM SDK
-  description: A sample app using QIMSDK for image classification via TFLite Runtime. It combines hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU with native MobileNet postprocessing. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP through a minimal web interface.
+  description: A sample app using QIM SDK for image classification via TFLite Runtime. It combines hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU with native MobileNet postprocessing. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP through a minimal web interface.
   domain: Computer Vision
   use_case: Image Classification
   app_repo_url: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/image_classification_qimsdk_mobilenet_py
@@ -339,7 +339,7 @@ apps:
   id: object_detection_qimsdk_yolo_py
   status: published
   headline: Yolo Object Detection with QIM SDK
-  description: A sample application using QIMSDK python app builder for object detection via TFLite Runtime. It uses hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU to detect objects and draw bounding boxes and labels on each frame. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP
+  description: A sample application using QIM SDK python app builder for object detection via TFLite Runtime. It uses hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU to detect objects and draw bounding boxes and labels on each frame. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP
   domain: Computer Vision
   use_case: Object Detection
   app_repo_url: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/object_detection_qimsdk_yolo_py
