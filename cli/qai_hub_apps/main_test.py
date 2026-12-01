@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qai_hub_apps.configs.app_yaml import AppLanguage, AppType
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.conftest import make_device
 from qai_hub_apps.errors import QAIHubAppsError
 from qai_hub_apps.main import main
@@ -60,7 +60,7 @@ def test_fetch_command_calls_run_fetch(monkeypatch, tmp_path, sample_registry_ya
     assert call_dest == tmp_path
 
 
-def test_fetch_command_with_model_creates_model_asset(
+def test_fetch_command_with_model_creates_model_request(
     monkeypatch, tmp_path, sample_registry_yaml
 ):
     mock_run_fetch = MagicMock()
@@ -81,38 +81,11 @@ def test_fetch_command_with_model_creates_model_asset(
         monkeypatch,
     )
     mock_run_fetch.assert_called_once()
-    # run_fetch is called positionally: (app_id, dest, registry, model_asset)
-    model_asset = mock_run_fetch.call_args[0][3]
-    assert isinstance(model_asset, ModelAsset)
-    assert model_asset.model_id == "whisper_base"
-    assert model_asset.chipset == "snapdragon_8_gen_3"
-
-
-def test_fetch_command_with_model_path_creates_local_asset(
-    monkeypatch, tmp_path, sample_registry_yaml
-):
-    export_dir = tmp_path / "exported"
-    export_dir.mkdir()
-
-    mock_run_fetch = MagicMock()
-    monkeypatch.setattr("qai_hub_apps.main.run_fetch", mock_run_fetch)
-    _run_main(
-        [
-            "fetch",
-            "test_app",
-            "--model",
-            str(export_dir),
-            "--output-dir",
-            str(tmp_path),
-            "--registry",
-            str(sample_registry_yaml),
-        ],
-        monkeypatch,
+    # run_fetch is called positionally: (app_id, dest, registry, model_request)
+    model_request = mock_run_fetch.call_args[0][3]
+    assert model_request == ModelRequest(
+        model_arg="whisper_base", kind="auto", chipset="snapdragon_8_gen_3"
     )
-    model_asset = mock_run_fetch.call_args[0][3]
-    assert isinstance(model_asset, ModelAsset)
-    assert model_asset.path == export_dir
-    assert model_asset.model_id is None
 
 
 def test_fetch_command_with_model_id_flag(monkeypatch, tmp_path, sample_registry_yaml):
@@ -133,14 +106,13 @@ def test_fetch_command_with_model_id_flag(monkeypatch, tmp_path, sample_registry
         ],
         monkeypatch,
     )
-    model_asset = mock_run_fetch.call_args[0][3]
-    assert isinstance(model_asset, ModelAsset)
-    assert model_asset.model_id == "whisper_base"
-    assert model_asset.chipset == "snapdragon_8_gen_3"
-    assert model_asset.path is None
+    model_request = mock_run_fetch.call_args[0][3]
+    assert model_request == ModelRequest(
+        model_arg="whisper_base", kind="id", chipset="snapdragon_8_gen_3"
+    )
 
 
-def test_fetch_command_with_model_path_flag_resolves_absolute(
+def test_fetch_command_with_model_path_flag(
     monkeypatch, tmp_path, sample_registry_yaml
 ):
     export_dir = tmp_path / "exported"
@@ -161,10 +133,8 @@ def test_fetch_command_with_model_path_flag_resolves_absolute(
         ],
         monkeypatch,
     )
-    model_asset = mock_run_fetch.call_args[0][3]
-    assert isinstance(model_asset, ModelAsset)
-    assert model_asset.path == export_dir.resolve()
-    assert model_asset.model_id is None
+    model_request = mock_run_fetch.call_args[0][3]
+    assert model_request == ModelRequest(model_arg=str(export_dir), kind="path")
 
 
 def test_fetch_chipset_with_model_path_exits(
@@ -187,31 +157,6 @@ def test_fetch_chipset_with_model_path_exits(
         )
 
 
-def test_fetch_model_path_with_chipset_warns(
-    monkeypatch, tmp_path, sample_registry_yaml, caplog
-):
-    export_dir = tmp_path / "exported"
-    export_dir.mkdir()
-
-    monkeypatch.setattr("qai_hub_apps.main.run_fetch", MagicMock())
-    _run_main(
-        [
-            "fetch",
-            "test_app",
-            "--model",
-            str(export_dir),
-            "--chipset",
-            "snapdragon_8_gen_3",
-            "--output-dir",
-            str(tmp_path),
-            "--registry",
-            str(sample_registry_yaml),
-        ],
-        monkeypatch,
-    )
-    assert "--chipset is ignored" in caplog.text
-
-
 def test_fetch_without_model_passes_none(monkeypatch, tmp_path, sample_registry_yaml):
     mock_run_fetch = MagicMock()
     monkeypatch.setattr("qai_hub_apps.main.run_fetch", mock_run_fetch)
@@ -226,9 +171,9 @@ def test_fetch_without_model_passes_none(monkeypatch, tmp_path, sample_registry_
         ],
         monkeypatch,
     )
-    # run_fetch is called positionally: (app_id, dest, registry, model_asset)
-    model_asset = mock_run_fetch.call_args[0][3]
-    assert model_asset is None
+    # run_fetch is called positionally: (app_id, dest, registry, model_request)
+    model_request = mock_run_fetch.call_args[0][3]
+    assert model_request is None
 
 
 def test_chipset_without_model_exits(monkeypatch, tmp_path, sample_registry_yaml):
@@ -534,15 +479,15 @@ def _run_switch_main(argv: list[str], monkeypatch, sample_registry_yaml) -> Magi
     )
 
 
-def test_switch_model_passes_model_asset(monkeypatch, tmp_path, sample_registry_yaml):
+def test_switch_model_passes_model_request(monkeypatch, tmp_path, sample_registry_yaml):
     mock = _run_switch_main(
         [str(tmp_path), "--model-id", "m", "--device", "D"],
         monkeypatch,
         sample_registry_yaml,
     )
-    app_path, _, model_asset = mock.call_args.args
+    app_path, _, model_request = mock.call_args.args
     assert app_path == tmp_path
-    assert model_asset == ModelAsset(model_id="m", device="D")
+    assert model_request == ModelRequest(model_arg="m", kind="id", device="D")
 
 
 def test_switch_model_requires_a_model(monkeypatch, tmp_path, sample_registry_yaml):

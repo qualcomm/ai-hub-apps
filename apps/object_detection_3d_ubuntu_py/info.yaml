@@ -11,9 +11,14 @@ precisions: [float]
 app_type: 'ubuntu'
 static_img_filename: 'DeepBox.png'
 app_repo_relative_path: 'object_detection_3d_ubuntu_py'
-model_file_paths:
-  - 'models/yolo_2d_detection.tflite'
-  - 'models/vgg_3d_detection.tflite'
+supported_models:
+  components:
+    - name: detector_2d
+      dst_path: 'models/yolo_2d_detection.tflite'
+      aihm_model_ids: ['deepbox:yolo_2d_detection']
+    - name: detector_3d
+      dst_path: 'models/vgg_3d_detection.tflite'
+      aihm_model_ids: ['deepbox:vgg_3d_detection']
 os:
   name: Ubuntu
   version: 24.04+
@@ -25,4 +30,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['deepbox']

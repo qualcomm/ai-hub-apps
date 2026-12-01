@@ -11,8 +11,11 @@ precisions: [float]
 app_type: 'ubuntu'
 static_img_filename: 'CavaFace.png'
 app_repo_relative_path: 'face_recognition_ubuntu_py'
-model_file_paths:
-  - 'models/cavaface.tflite'
+supported_models:
+  components:
+    - name: face_embedder
+      dst_path: 'models/cavaface.tflite'
+      aihm_model_ids: ['cavaface']
 os:
   name: Ubuntu
   version: 24.04+
@@ -24,4 +27,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['cavaface']

@@ -16,11 +16,17 @@ os:
   version: 11+
 languages: ['Python']
 use_case: 'Image Generation'
-related_models: [stable_diffusion_v2_1]
-model_file_paths:
-  - 'model/text_encoder.onnx'
-  - 'model/unet.onnx'
-  - 'model/vae.onnx'
+supported_models:
+  components:
+    - name: text_encoder
+      dst_path: 'model/text_encoder.onnx'
+      aihm_model_ids: ['stable_diffusion_v2_1:text_encoder']
+    - name: unet
+      dst_path: 'model/unet.onnx'
+      aihm_model_ids: ['stable_diffusion_v2_1:unet']
+    - name: vae
+      dst_path: 'model/vae.onnx'
+      aihm_model_ids: ['stable_diffusion_v2_1:vae']
 supported_devices:
   - name: "Snapdragon X Elite CRD"
     status: "Tested"

@@ -2,8 +2,19 @@ name: Object Detection Android
 id: object_detection_android
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
-model_file_paths:
-  - 'src/main/assets/detector.tflite'
+supported_models:
+  components:
+    - name: detector
+      dst_path: 'src/main/assets/detector.tflite'
+      aihm_model_ids:
+        - 'yolox'
+        - 'yolov3'
+        - 'yolov5'
+        - 'yolov6'
+        - 'yolov7'
+        - 'yolov8_det'
+        - 'yolov10_det'
+        - 'yolov11_det'
 runtime: tflite
 status: published
 domain: 'Computer Vision'
@@ -19,16 +30,6 @@ os:
   version: 14+
 languages: ['Java']
 use_case: Object Detection
-related_models: [
-      'yolox',
-      'yolov3',
-      'yolov5',
-      'yolov6',
-      'yolov7',
-      'yolov8_det',
-      'yolov10_det',
-      'yolov11_det'
-]
 supported_devices:
   - name: "Samsung Galaxy S25"
     status: "Tested"

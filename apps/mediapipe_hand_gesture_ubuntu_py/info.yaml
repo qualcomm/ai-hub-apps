@@ -11,10 +11,17 @@ precisions: [w8a8]
 app_type: 'ubuntu'
 static_img_filename: 'GestureRecognition-2.png'
 app_repo_relative_path: 'mediapipe_hand_gesture_ubuntu_py'
-model_file_paths:
-  - 'models/palm_detector.tflite'
-  - 'models/hand_landmark_detector.tflite'
-  - 'models/canned_gesture_classifier.tflite'
+supported_models:
+  components:
+    - name: palm_detector
+      dst_path: 'models/palm_detector.tflite'
+      aihm_model_ids: ['mediapipe_hand_gesture:palm_detector']
+    - name: hand_landmark_detector
+      dst_path: 'models/hand_landmark_detector.tflite'
+      aihm_model_ids: ['mediapipe_hand_gesture:hand_landmark_detector']
+    - name: gesture_classifier
+      dst_path: 'models/canned_gesture_classifier.tflite'
+      aihm_model_ids: ['mediapipe_hand_gesture:canned_gesture_classifier']
 os:
   name: Ubuntu
   version: 24.04+
@@ -26,4 +33,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['mediapipe_hand_gesture']

@@ -11,8 +11,11 @@ precisions: [w8a8]
 app_type: 'ubuntu'
 static_img_filename: 'Posenet.png'
 app_repo_relative_path: 'posenet_ubuntu_py'
-model_file_paths:
-  - 'models/posenet_mobilenet.tflite'
+supported_models:
+  components:
+    - name: pose_estimator
+      dst_path: 'models/posenet_mobilenet.tflite'
+      aihm_model_ids: ['posenet_mobilenet']
 os:
   name: Ubuntu
   version: 24.04+
@@ -24,4 +27,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['posenet_mobilenet']

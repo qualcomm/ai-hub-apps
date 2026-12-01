@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qai_hub_apps.configs.app_yaml import AppLanguage, AppType
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.conftest import TEST_DEVICE_2, make_app_info, make_device
 from qai_hub_apps.errors import QAIHubAppsError
 from qai_hub_apps.experimental.commands import run as run_mod
@@ -106,9 +106,9 @@ def test_run_run_from_path_builds_to_switch_model(tmp_path, stub_run_run, monkey
     )
     monkeypatch.setattr(run_mod, "resolve_device_info", MagicMock(return_value=DEVICE))
     monkeypatch.setattr(App, "bundles", MagicMock(return_value=False))
-    run_run(None, tmp_path, tmp_path, MagicMock(), ModelAsset(model_id="m"))
-    assert stub_run_run.run_build.call_args.args[4] == ModelAsset(
-        model_id="m", device=DEVICE.name
+    run_run(None, tmp_path, tmp_path, MagicMock(), ModelRequest(model_arg="m"))
+    assert stub_run_run.run_build.call_args.args[4] == ModelRequest(
+        model_arg="m", device=DEVICE.name
     )
 
 
@@ -120,7 +120,7 @@ def test_run_run_from_path_skips_build_when_model_bundled(
     )
     monkeypatch.setattr(run_mod, "resolve_device_info", MagicMock(return_value=DEVICE))
     monkeypatch.setattr(App, "bundles", MagicMock(return_value=True))
-    run_run(None, tmp_path, tmp_path, MagicMock(), ModelAsset(model_id="m"))
+    run_run(None, tmp_path, tmp_path, MagicMock(), ModelRequest(model_arg="m"))
     stub_run_run.run_build.assert_not_called()
     assert stub_run_run.subprocess_run.call_args.kwargs["cwd"] == tmp_path.resolve()
 
@@ -133,9 +133,9 @@ def test_run_run_windows_app_runs_natively(tmp_path, stub_run_run, caplog):
     # The build still honors --docker; only the run is forced native.
     assert stub_run_run.run_build.call_args.kwargs["use_docker"] is True
     assert stub_run_run.run_command.call_args.args[2] is False
-    # No model given: the app's first related model is used for the run device.
-    assert stub_run_run.run_build.call_args.args[4] == ModelAsset(
-        model_id="test_model", device=DEVICE.name
+    # No model given: each component's first listed model is used for the run device.
+    assert stub_run_run.run_build.call_args.args[4] == ModelRequest(
+        model_arg="model:test_model", kind="id", device=DEVICE.name
     )
 
 
@@ -151,7 +151,7 @@ def test_run_run_device_override(tmp_path, stub_run_run, monkeypatch):
         None,
         tmp_path,
         registry,
-        ModelAsset(model_id="m", device="Dragonwing IQ-9075 EVK"),
+        ModelRequest(model_arg="m", device="Dragonwing IQ-9075 EVK"),
     )
     assert stub_run_run.ensure_run_supported.call_args.args[1] is override
 

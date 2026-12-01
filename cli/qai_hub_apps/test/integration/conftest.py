@@ -66,11 +66,14 @@ apps:
   app_repo_url: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/whisper_windows_py
   app_type: windows
   runtime: onnx
-  related_models: [whisper_base]
   precisions: [float]
   languages: [Python]
   qaihm_version: '0.30.0'
-  model_file_dir: models
+  supported_models:
+    components:
+      - name: model
+        dst_path: models/whisper_base.onnx
+        aihm_model_ids: [whisper_base, whisper_large]
   url:
     source: https://example.com/whisper_windows_py.zip
 - name: Stable Diffusion
@@ -83,8 +86,12 @@ apps:
   app_repo_url: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/stable_diffusion_py
   app_type: windows
   runtime: onnx
-  related_models: [stable_diffusion]
   precisions: [float]
+  supported_models:
+    components:
+      - name: model
+        dst_path: model/stable_diffusion.onnx
+        aihm_model_ids: [stable_diffusion]
   languages: [Python, C++]
 """
 

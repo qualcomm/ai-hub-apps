@@ -3,8 +3,16 @@ id: semantic_segmentation_android
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
 models: ['ffnet_40s', 'ffnet_54s', 'ffnet_78s', 'ffnet_78s_lowres', 'ffnet_122ns_lowres']
-model_file_paths:
-  - 'src/main/assets/segmenter.tflite'
+supported_models:
+  components:
+    - name: segmenter
+      dst_path: 'src/main/assets/segmenter.tflite'
+      aihm_model_ids:
+        - 'ffnet_40s'
+        - 'ffnet_54s'
+        - 'ffnet_78s'
+        - 'ffnet_78s_lowres'
+        - 'ffnet_122ns_lowres'
 runtime: tflite
 status: published
 domain: 'Computer Vision'
@@ -20,7 +28,6 @@ os:
   version: 14+
 languages: ['Java']
 use_case: 'Semantic Segmentation'
-related_models: ['ffnet_40s', 'ffnet_54s', 'ffnet_78s', 'ffnet_78s_lowres', 'ffnet_122ns_lowres']
 supported_devices:
   - name: "Samsung Galaxy S25"
     status: "Tested"

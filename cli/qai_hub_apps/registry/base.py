@@ -4,6 +4,7 @@
 # ---------------------------------------------------------------------
 from __future__ import annotations
 
+import dataclasses
 import functools
 import logging
 import shutil
@@ -11,13 +12,16 @@ import tempfile
 import zipfile
 from collections.abc import Callable, ValuesView
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from packaging.version import Version
 from prettytable import PrettyTable
 from qai_hub_models_cli.fetch import get_asset_url
-from qai_hub_models_cli.proto.model_metadata_pb2 import ModelMetadata
+from qai_hub_models_cli.proto.model_metadata_pb2 import (
+    ModelFileMetadata,
+    ModelMetadata,
+)
 from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
 from qai_hub_models_cli.utils import (
     download,
@@ -28,13 +32,25 @@ from qai_hub_models_cli.utils import (
 from qai_hub_models_cli.versions import CURRENT_VERSION as QAIHM_VERSION
 
 from qai_hub_apps import __version__, _is_dev
-from qai_hub_apps.configs.app_yaml import AppInfo, AppLanguage, AppStatus
+from qai_hub_apps.configs.app_yaml import (
+    AppInfo,
+    AppLanguage,
+    AppStatus,
+    ComponentRef,
+)
 from qai_hub_apps.configs.manifest import Manifest, ModelProvenance
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import (
+    ComponentSelection,
+    ModelAsset,
+    ModelRequest,
+)
 from qai_hub_apps.configs.model_metadata import (
     METADATA_FILENAME,
     ModelMetadataError,
     load_model_metadata,
+    model_components,
+    supplementary_files_for,
+    unlisted_files,
     write_model_metadata,
 )
 from qai_hub_apps.configs.registry_yaml import AppRegistry
@@ -69,6 +85,15 @@ DEFAULT_DEPRECATION_MESSAGE = (
 )
 
 
+class _StagedComponent(NamedTuple):
+    """A selection whose asset is staged, with the asset component it uses."""
+
+    selection: ComponentSelection
+    asset_dir: Path
+    metadata: ModelMetadata
+    key: str
+
+
 class App:
     """CLI-layer wrapper around AppInfo. Owns presentation logic."""
 
@@ -95,11 +120,11 @@ class App:
         logger.debug(
             "Checking model '%s' against supported models %s for app '%s'",
             model_id,
-            self.related_models,
+            self.model_ids,
             self.id,
         )
-        if model_id not in self.related_models:
-            available = ", ".join(self.related_models) or "none"
+        if model_id not in self.model_ids:
+            available = ", ".join(self.model_ids) or "none"
             raise AppIncompatibleError(
                 f"Model '{model_id}' is not supported for this app. Supported models: {available}"
             )
@@ -320,96 +345,149 @@ class App:
             f"  {issue_url}"
         )
 
-    def _place_model_in_app(
-        self,
-        model_dir: Path,
-        app_dir: Path,
-        metadata: ModelMetadata,
-        model_asset: ModelAsset,
+    def _place_models_in_app(
+        self, app_dir: Path, staged: list[_StagedComponent]
     ) -> None:
-        """Move a model asset's files into the app's source tree.
+        """Place each staged component's model and supplementary files into the app.
 
-        Uses ``model_file_paths`` (renaming each file to its destination name) or,
-        if unset, ``model_file_dir`` (dropping files in as-is).
+        A component's model file is renamed to its ``supported_models``
+        destination; its supplementary files go next to it under their own
+        names, so a file at the asset root lands next to every component. A
+        single-component app gets one ``metadata.json``; otherwise each
+        component gets ``<component>_metadata.json``.
 
-        Any files recorded from a previously placed model are removed first, and
-        the files placed by this call are recorded in the provenance manifest.
+        Parameters
+        ----------
+        app_dir
+            The app directory to place the files into.
+        staged
+            The staged components, one per app component.
+
+        Raises
+        ------
+        AppIncompatibleError
+            If two different files would be placed at the same path.
         """
-        self._remove_recorded_model_files(app_dir)
-        placed: list[str] = []
-        model_id = metadata.model_id
-        src_names = [f.filename for f in metadata.model_files]
-        logger.debug(
-            "Placing model '%s' (%d file(s)) into app '%s' using %s",
-            model_id,
-            len(src_names),
-            self.id,
-            "model_file_paths" if self.model_file_paths else "model_file_dir",
-        )
-        if self.model_file_paths:
-            dst_paths = self.model_file_paths
-            if len(src_names) != len(dst_paths):
-                issue_url = make_issue_url(
-                    title=f"Model file count mismatch for app '{self.id}'",
-                    body=(
-                        f"App: {self.id}\n"
-                        f"Version: {__version__}\n"
-                        f"Model ID: {model_id}\n"
-                        f"Expected files: {len(dst_paths)}, Got: {len(src_names)}\n"
-                        f"Available files in model asset: {', '.join(src_names)}"
-                    ),
-                )
-                raise AppIncompatibleError(
-                    f"The model '{model_id}' for '{self.id}' ({__version__}) has {len(src_names)} "
-                    f"file(s) but {len(dst_paths)} were expected. "
-                    f"This is likely a bug - please file an issue and we'll look into it:\n"
-                    f"  {issue_url}"
-                )
-            # Build rename map: original filename -> desired destination filename
-            rename_map = {
-                src_name: Path(dst_rel).name
-                for src_name, dst_rel in zip(src_names, dst_paths, strict=True)
-            }
-            # Move entire asset into its destination directory
-            models_dest = app_dir / Path(dst_paths[0]).parent
-            models_dest.mkdir(parents=True, exist_ok=True)
-            logger.debug(
-                "Moving model files into %s (rename map: %s)", models_dest, rename_map
-            )
-            for item in model_dir.iterdir():
-                dest_name = rename_map.get(item.name, item.name)
-                placed.append(str(models_dest.relative_to(app_dir) / dest_name))
-                if item.name == METADATA_FILENAME:
-                    # Update model_files names to reflect renames, then write
-                    for model_file in metadata.model_files:
-                        model_file.filename = rename_map.get(
-                            model_file.filename, model_file.filename
-                        )
-                    write_model_metadata(metadata, models_dest / METADATA_FILENAME)
-                else:
-                    shutil.move(str(item), models_dest / dest_name)
-        else:
-            # model_file_dir: drop all files as-is into the target directory
-            models_dest = app_dir / self.model_file_dir
-            models_dest.mkdir(parents=True, exist_ok=True)
-            logger.debug("Dropping model files as-is into %s", models_dest)
-            for item in model_dir.iterdir():
-                placed.append(str(models_dest.relative_to(app_dir) / item.name))
-                shutil.move(str(item), models_dest / item.name)
+        # Plan every placement before touching the app, so a clash raises with
+        # the app unchanged. Destination (relative to app_dir) -> source file.
+        sources: dict[Path, Path] = {}
+        moves: list[tuple[Path, Path]] = []
+        metadata_out: list[tuple[ModelMetadata, Path]] = []
+        provenance: list[ModelProvenance] = []
+        single = len(self.supported_models.paths) == 1
 
-        manifest = Manifest.load(app_dir)
-        manifest.model = ModelProvenance(
-            model_id=str(model_id), requested=model_asset, files=placed
-        )
+        # Two components may place the same source file at one destination,
+        # but not two different files.
+        def claim(src: Path, dst: Path, comp: _StagedComponent) -> None:
+            existing = sources.get(dst)
+            if existing is None:
+                sources[dst] = src
+                moves.append((src, dst))
+            elif existing != src:
+                raise AppIncompatibleError(
+                    f"Component '{comp.selection.component}' ({comp.metadata.model_id}) "
+                    f"would place '{dst.as_posix()}', which another selected "
+                    "component already provides. Choose components whose "
+                    "files do not share names."
+                )
+
+        for comp in staged:
+            sel = comp.selection
+            dst_model = Path(self.supported_models.paths[sel.component])
+            dst_dir = dst_model.parent
+            # The component's model file, renamed to its dst_path.
+            model_file = model_components(comp.metadata)[comp.key]
+            claim(comp.asset_dir / model_file.filename, dst_model, comp)
+            # Its supplementary files, flattened into the model file's folder.
+            supplementary = supplementary_files_for(comp.metadata, comp.key)
+            for name in supplementary:
+                claim(comp.asset_dir / name, dst_dir / PurePosixPath(name).name, comp)
+
+            # Its metadata.json, trimmed to the files placed for it.
+            meta_name = (
+                METADATA_FILENAME if single else f"{sel.component}_{METADATA_FILENAME}"
+            )
+            meta_dst = dst_dir / meta_name
+            if meta_dst in sources:
+                raise AppIncompatibleError(
+                    f"Component '{sel.component}' metadata would overwrite "
+                    f"'{meta_dst.as_posix()}'."
+                )
+            sources[meta_dst] = comp.asset_dir / METADATA_FILENAME
+            placed_meta = self._component_metadata(
+                comp.metadata, model_file, dst_model.name, supplementary
+            )
+            # What was placed, so a later switch can remove exactly these files.
+            provenance.append(
+                ModelProvenance(
+                    model_id=comp.metadata.model_id,
+                    component=sel.component,
+                    component_key=comp.key,
+                    requested=sel.asset,
+                    files=[
+                        dst_model.as_posix(),
+                        *(
+                            (dst_dir / PurePosixPath(n).name).as_posix()
+                            for n in supplementary
+                        ),
+                        meta_dst.as_posix(),
+                    ],
+                )
+            )
+            metadata_out.append((placed_meta, meta_dst))
+
+        # Apply the plan: remove the previous model's files, move the new ones
+        # in, write their metadata and record them in the manifest.
+        self._remove_recorded_model_files(app_dir)
+        # A file shared by components placed in different folders is moved once,
+        # then copied from there.
+        placed: dict[Path, Path] = {}
+        for src, dst in moves:
+            logger.debug("Placing %s -> %s", src, dst)
+            (app_dir / dst).parent.mkdir(parents=True, exist_ok=True)
+            if src in placed:
+                shutil.copy2(app_dir / placed[src], app_dir / dst)
+            else:
+                shutil.move(str(src), app_dir / dst)
+                placed[src] = dst
+        for placed_meta, meta_dst in metadata_out:
+            write_model_metadata(placed_meta, app_dir / meta_dst)
+
+        manifest = Manifest.load(app_dir, self.id)
+        manifest.models = provenance
         manifest.write(app_dir)
 
     @staticmethod
-    def bundled_model(app_dir: Path) -> ModelProvenance | None:
-        """Return the model recorded in *app_dir*, or None if none is recorded."""
-        return Manifest.load(app_dir).model
+    def _component_metadata(
+        metadata: ModelMetadata,
+        model_file: ModelFileMetadata,
+        placed_name: str,
+        supplementary: list[str],
+    ) -> ModelMetadata:
+        """Metadata for one placed component, with file names as placed in the app."""
+        out = ModelMetadata()
+        out.CopyFrom(metadata)
+        # Keep only this component's model file, under its placed name.
+        del out.model_files[:]
+        placed_file = out.model_files.add()
+        placed_file.CopyFrom(model_file)
+        placed_file.filename = placed_name
+        # Keep only its supplementary files, flattened as they were placed.
+        names = set(supplementary)
+        kept = [f for f in metadata.supplementary_files if f.filename in names]
+        del out.supplementary_files[:]
+        for f in kept:
+            entry = out.supplementary_files.add()
+            entry.CopyFrom(f)
+            entry.filename = PurePosixPath(f.filename).name
+        return out
 
-    def bundles(self, app_dir: Path, model_asset: ModelAsset) -> bool:
-        """Whether the model recorded in *app_dir* was fetched for *model_asset*.
+    def bundled_models(self, app_dir: Path) -> list[ModelProvenance]:
+        """Return the models recorded in *app_dir* (empty if none is recorded)."""
+        return Manifest.load(app_dir, self.id).models
+
+    def bundles(self, app_dir: Path, model_request: ModelRequest) -> bool:
+        """Whether the models recorded in *app_dir* were fetched for *model_request*.
 
         False when nothing is recorded, so an app with no model counts as not
         bundling the requested one. The requested chipset/device only counts for
@@ -417,66 +495,296 @@ class App:
         for any other runtime it does not select the asset, so a request that
         names a different target still bundles the same model.
         """
-        bundled = self.bundled_model(app_dir)
-        if bundled is None or bundled.requested is None:
+        recorded = {
+            b.component: (b.component_key, b.requested)
+            for b in self.bundled_models(app_dir)
+            if b.requested is not None
+        }
+        if not recorded:
             return False
-        requested = bundled.requested
-        if (requested.model_id, requested.path) != (
-            model_asset.model_id,
-            model_asset.path,
-        ):
+        try:
+            selections = self.resolve_model_request(model_request)
+        except QAIHubAppsError:
             return False
-        if not is_aot_runtime(self.runtime[0]):
-            return True
-        return requested.resolved_chipset() == model_asset.resolved_chipset()
+        aot = is_aot_runtime(self.runtime[0])
 
-    @staticmethod
-    def _remove_recorded_model_files(app_dir: Path) -> None:
+        def target(asset: ModelAsset) -> tuple:
+            chipset = asset.resolved_chipset() if aot else None
+            return (asset.model_id, asset.path, chipset)
+
+        if set(recorded) != {sel.component for sel in selections}:
+            return False
+        for sel in selections:
+            key, requested = recorded[sel.component]
+            if sel.component_key not in (None, key):
+                return False
+            if target(requested) != target(sel.asset):
+                return False
+        return True
+
+    def _remove_recorded_model_files(self, app_dir: Path) -> None:
         """Delete the model files a previous placement recorded in the manifest."""
-        previous = Manifest.load(app_dir).model
-        if previous is None:
-            return
-        logger.debug("Removing previously placed model files: %s", previous.files)
-        for name in previous.files:
-            stale = app_dir / name
-            if stale.is_dir():
-                shutil.rmtree(stale)
-            elif stale.exists():
-                stale.unlink()
+        for previous in Manifest.load(app_dir, self.id).models:
+            logger.debug("Removing previously placed model files: %s", previous.files)
+            for name in previous.files:
+                stale = app_dir / name
+                if stale.is_dir():
+                    shutil.rmtree(stale)
+                elif stale.exists():
+                    stale.unlink()
 
-    def _validate_model_asset(
-        self, model_asset: ModelAsset, no_model_hint: str
-    ) -> None:
-        """Raise if *model_asset* cannot be bundled into this app."""
+    def _to_asset(
+        self, entry: str, kind: str, model_request: ModelRequest
+    ) -> ModelAsset:
+        """Build the ModelAsset one request entry names (a model ID or a local path)."""
+        if kind == "path":
+            return ModelAsset(path=Path(entry).resolve())
+        if kind == "auto" and Path(entry).exists():
+            if model_request.chipset is not None or model_request.device is not None:
+                flag = "--device" if model_request.device is not None else "--chipset"
+                logger.warning("%s is ignored when --model is a local path.", flag)
+            return ModelAsset(path=Path(entry))
+        return ModelAsset(
+            model_id=entry.partition(":")[0],
+            chipset=model_request.chipset,
+            device=model_request.device,
+        )
+
+    def _match_component(
+        self, component: str, model_id: str, component_key: str | None, entry: str
+    ) -> ComponentRef:
+        """Return the one ``supported_models`` entry of *component* that matches.
+
+        Parameters
+        ----------
+        component
+            The app component.
+        model_id
+            The requested model ID.
+        component_key
+            The requested model component, or None for any.
+        entry
+            The request entry, for error messages.
+
+        Returns
+        -------
+        ComponentRef
+            The matching entry.
+
+        Raises
+        ------
+        AppIncompatibleError
+            If the model is not supported or nothing matches.
+        InvalidArgumentError
+            If more than one entry matches.
+        """
+        if model_id not in self.model_ids:
+            available = ", ".join(self.model_ids) or "none"
+            raise AppIncompatibleError(
+                f"Model '{model_id}' is not supported for this app. Supported models: {available}"
+            )
+        accepted = self.supported_models.models[component]
+        matches = [
+            ref
+            for ref in accepted
+            if ref.model_id == model_id
+            and (component_key is None or ref.component_key == component_key)
+        ]
+        if not matches:
+            listed = ", ".join(str(r) for r in accepted)
+            raise AppIncompatibleError(
+                f"'{entry}' is not supported for component '{component}' of this app. "
+                f"Supported for '{component}': {listed}"
+            )
+        if len(matches) > 1:
+            options = ", ".join(f"{component}:{r}" for r in matches)
+            raise InvalidArgumentError(
+                f"'{entry}' matches several components of '{model_id}' for "
+                f"'{component}'. Pick one with --model {options}"
+            )
+        return matches[0]
+
+    def resolve_model_request(
+        self, model_request: ModelRequest
+    ) -> list[ComponentSelection]:
+        """Resolve *model_request* to one selection per model the app needs.
+
+        Local paths are matched against ``supported_models`` once their
+        metadata is read.
+
+        Parameters
+        ----------
+        model_request
+            The user's request.
+
+        Returns
+        -------
+        list[ComponentSelection]
+            The selections, in ``supported_models`` order.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If the request is malformed, names a component twice, or leaves
+            one out.
+        """
+        # Map each app component to its entry: ``component:entry,...``, or a
+        # single entry used for every component.
+        model_arg = model_request.model_arg.strip()
+        components = list(self.supported_models.paths)
+        entries = [e.strip() for e in model_arg.split(",")]
+        per_component: dict[str, str] = {}
+        for entry in entries:
+            head, sep, rest = entry.partition(":")
+            if sep and head in components:
+                if head in per_component:
+                    raise InvalidArgumentError(
+                        f"Component '{head}' is given more than once in '{model_arg}'."
+                    )
+                per_component[head] = rest.strip()
+            elif len(entries) == 1:
+                per_component = dict.fromkeys(components, entry)
+            else:
+                raise InvalidArgumentError(
+                    f"'{entry}' does not name a component of '{self.id}'. Use "
+                    f"<component>:<model> for each of: {', '.join(components)}"
+                )
+        missing = [c for c in components if c not in per_component]
+        if missing:
+            raise InvalidArgumentError(
+                f"No model given for component(s) {', '.join(missing)} of "
+                f"'{self.id}'. Name a model for every component, e.g. "
+                f"--model {','.join(f'{c}:<model>' for c in components)}"
+            )
+
+        # Turn each entry into an asset. A model ID must be listed for its
+        # component; a local path is matched once staged (_check_component).
+        selections = []
+        for component in components:
+            entry = per_component[component]
+            asset = self._to_asset(entry, model_request.kind, model_request)
+            component_key = None
+            if asset.model_id is not None:
+                model_id, _, key = entry.partition(":")
+                ref = self._match_component(component, model_id, key or None, entry)
+                component_key = ref.component_key
+            selections.append(
+                ComponentSelection(
+                    component=component, asset=asset, component_key=component_key
+                )
+            )
+        return selections
+
+    def default_model_request(self, device: str | None = None) -> ModelRequest | None:
+        """Request each component's first listed model, or None for runtime-fetch apps."""
+        if self.disable_cli_model_fetch:
+            return None
+        return ModelRequest(
+            model_arg=self.supported_models.default_model_arg(),
+            kind="id",
+            device=device,
+        )
+
+    def _validate_model_request(
+        self, model_request: ModelRequest, no_model_hint: str
+    ) -> list[ComponentSelection]:
+        """Resolve *model_request*, raising if it cannot be bundled into this app."""
         if self.disable_cli_model_fetch:
             raise AppIncompatibleError(
                 f"App '{self.id}' downloads its model at runtime and bundles no model files. "
                 f"{no_model_hint}"
             )
 
-        if not self.model_file_paths and not self.model_file_dir:
-            raise AppIncompatibleError(
-                f"No model_file_paths or model_file_dir configured for app '{self.id}'."
+        selections = self.resolve_model_request(model_request)
+        for sel in selections:
+            asset = sel.asset
+            # An auto-resolved `--model` whose value is both a supported model
+            # and an existing path is ambiguous.
+            if asset.path is not None:
+                if str(asset.path) in self.model_ids:
+                    raise InvalidArgumentError(
+                        f"'{asset.path}' is both a supported model id and a local path. "
+                        "Use --model-id or --model-path to disambiguate."
+                    )
+                continue
+            self._ensure_model_supported(asset)
+        return selections
+
+    def _check_component(
+        self, sel: ComponentSelection, metadata: ModelMetadata
+    ) -> ComponentSelection:
+        """Return *sel* with the component of *metadata* it uses filled in.
+
+        Parameters
+        ----------
+        sel
+            The selection to check.
+        metadata
+            Metadata of the staged asset *sel* names.
+
+        Returns
+        -------
+        ComponentSelection
+            *sel*, with ``component_key`` set for a local export.
+
+        Raises
+        ------
+        AppIncompatibleError
+            If the asset lacks the selected component, a bare reference points
+            at a multi-component asset, or a local export's model is not
+            supported for the component.
+        """
+        try:
+            components = model_components(metadata)
+        except ModelMetadataError as e:
+            raise AppIncompatibleError(str(e)) from e
+        # A local export's model ID is only known from its metadata.
+        if sel.asset.path is not None:
+            ref = self._match_component(
+                sel.component, metadata.model_id, None, str(sel.asset.path)
             )
-
-        # An auto-resolved `--model` whose value is both a supported model
-        # and an existing path is ambiguous.
-        if model_asset.path is not None:
-            if str(model_asset.path) in self.related_models:
-                raise InvalidArgumentError(
-                    f"'{model_asset.path}' is both a supported model id and a local path. "
-                    "Use --model-id or --model-path to disambiguate."
+            sel = dataclasses.replace(sel, component_key=ref.component_key)
+        # With no component named, the asset must have exactly one.
+        key = sel.component_key
+        if key is None:
+            if len(components) != 1:
+                raise AppIncompatibleError(
+                    f"Model '{metadata.model_id}' has several components "
+                    f"({', '.join(components)}); this app expects one. "
+                    "List the component in supported_models as "
+                    f"'{metadata.model_id}:<component>'."
                 )
-            return
+        elif key not in components:
+            raise AppIncompatibleError(
+                f"Model '{metadata.model_id}' has no component '{key}'. "
+                f"Available components: {', '.join(components)}"
+            )
+        return sel
 
-        assert model_asset.model_id is not None  # must be set when path is None
-        self._ensure_model_supported(model_asset)
+    def _stage_and_validate_models(
+        self, selections: list[ComponentSelection], tmp: Path
+    ) -> list[_StagedComponent]:
+        """Stage each distinct asset in *selections* under *tmp* and validate it."""
+        staged_assets: dict[ModelAsset, tuple[Path, ModelMetadata]] = {}
+        result = []
+        for sel in selections:
+            # Components that share an asset download it once.
+            if sel.asset not in staged_assets:
+                model_tmp = tmp / f"model_asset_{len(staged_assets)}"
+                staged_assets[sel.asset] = self._stage_and_validate_model(
+                    sel.asset, model_tmp
+                )
+            model_dir, metadata = staged_assets[sel.asset]
+            sel = self._check_component(sel, metadata)
+            # The asset component to place: the named one, or its only one.
+            key = sel.component_key or next(iter(model_components(metadata)))
+            result.append(_StagedComponent(sel, model_dir, metadata, key))
+        return result
 
     def _stage_and_validate_model(
-        self, model_asset: ModelAsset, tmp: Path
+        self, model_asset: ModelAsset, model_tmp: Path
     ) -> tuple[Path, ModelMetadata]:
-        """Stage *model_asset* under *tmp* and validate it against this app."""
-        model_tmp = tmp / "model_asset"
+        """Stage *model_asset* into *model_tmp* and validate it against this app."""
         self._stage_model(model_asset, model_tmp)
         metadata = self._read_model_metadata(model_tmp, model_asset)
         logger.debug("Validating staged model against app '%s'", self.id)
@@ -501,38 +809,59 @@ class App:
                 f"This is likely a bug - please file an issue and we'll look into it:\n"
                 f"  {issue_url}"
             )
+        unlisted = unlisted_files(metadata, model_tmp)
+        if unlisted:
+            source = (
+                model_asset.path or f"'{meta_model_id}' (AI Hub Models {QAIHM_VERSION})"
+            )
+            raise AppIncompatibleError(
+                f"The model asset {source} contains files its metadata.json does "
+                f"not list: {', '.join(unlisted)}. Every file in a model asset "
+                "must be listed in its metadata.json."
+            )
         return model_tmp, metadata
 
-    def switch_model(self, app_dir: Path, model_asset: ModelAsset) -> bool:
-        """Replace the model bundled in an already-fetched app, on confirmation.
+    def _bundle_models(
+        self, selections: list[ComponentSelection], tmp: Path, app_dir: Path
+    ) -> list[str]:
+        """Stage *selections* under *tmp* and place them into *app_dir*.
 
-        Returns True when the model was replaced, and False when there is
+        Returns the model IDs placed.
+        """
+        staged = self._stage_and_validate_models(selections, tmp)
+        self._place_models_in_app(app_dir, staged)
+        return list(dict.fromkeys(s.metadata.model_id for s in staged))
+
+    def switch_model(self, app_dir: Path, model_request: ModelRequest) -> bool:
+        """Replace the model(s) bundled in an already-fetched app, on confirmation.
+
+        Returns True when the models were replaced, and False when there is
         nothing to switch. Declining raises.
         """
         logger.debug(
-            "switch_model('%s'): app_dir=%s, model_asset=%r",
+            "switch_model('%s'): app_dir=%s, model_request=%r",
             self.id,
             app_dir,
-            model_asset,
+            model_request,
         )
         if not app_dir.is_dir():
             logger.debug("No app fetched at %s; nothing to switch", app_dir)
             return False
-        if self.bundles(app_dir, model_asset):
-            logger.debug("'%s' already bundles %r", self.id, model_asset)
+        if self.bundles(app_dir, model_request):
+            logger.debug("'%s' already bundles %r", self.id, model_request)
             return False
 
-        self._validate_model_asset(
-            model_asset,
+        selections = self._validate_model_request(
+            model_request,
             no_model_hint="There is no bundled model to switch.",
         )
-        bundled = self.bundled_model(app_dir)
-        existing = f"model '{bundled.model_id}'" if bundled is not None else "no model"
+        bundled = sorted({b.model_id for b in self.bundled_models(app_dir)})
+        existing = f"model '{', '.join(bundled)}'" if bundled else "no model"
         if not confirm(
             f"'{app_dir.as_posix()}' already exists with {existing}. "
-            f"Bundle {model_asset} into it?"
+            f"Bundle {model_request} into it?"
         ):
-            named = f" ({bundled.model_id})" if bundled is not None else ""
+            named = f" ({', '.join(bundled)})" if bundled else ""
             raise InvalidArgumentError(
                 f"Model replace declined. Re-run without the model option to use "
                 f"the bundled model{named}."
@@ -541,16 +870,15 @@ class App:
         with tempfile.TemporaryDirectory() as _tmp:
             tmp = Path(_tmp)
             logger.debug("Using temporary staging directory %s", tmp)
-            model_tmp, metadata = self._stage_and_validate_model(model_asset, tmp)
-            self._place_model_in_app(model_tmp, app_dir, metadata, model_asset)
+            model_ids = self._bundle_models(selections, tmp, app_dir)
 
-        logger.info("Switched '%s' to model '%s'.", self.id, metadata.model_id)
+        logger.info("Switched '%s' to model '%s'.", self.id, ", ".join(model_ids))
         return True
 
     def fetch(
         self,
         dest: Path,
-        model_asset: ModelAsset | None = None,
+        model_request: ModelRequest | None = None,
         overwrite: bool = False,
     ) -> Path:
         """Download and extract app source. Returns the extraction path.
@@ -558,7 +886,9 @@ class App:
         If the destination already exists, ``overwrite`` removes it and fetches
         in place; otherwise the app is saved to a non-colliding ``-N`` sibling.
         """
-        logger.debug("fetch('%s'): dest=%s, model_asset=%r", self.id, dest, model_asset)
+        logger.debug(
+            "fetch('%s'): dest=%s, model_request=%r", self.id, dest, model_request
+        )
         app_dest = dest / self.id
 
         if app_dest.exists():
@@ -572,30 +902,25 @@ class App:
                 )
                 app_dest = new_dest
 
-        is_model_required = model_asset is not None
-        logger.debug(
-            "Model required=%s, local=%s",
-            is_model_required,
-            model_asset is not None and model_asset.path is not None,
-        )
+        logger.debug("Model required=%s", model_request is not None)
 
         with tempfile.TemporaryDirectory() as _tmp:
             tmp = Path(_tmp)
             logger.debug("Using temporary staging directory %s", tmp)
 
-            if is_model_required:
-                assert model_asset is not None
-                self._validate_model_asset(
-                    model_asset,
+            # Validate the request before downloading anything, then build the
+            # app with its models in tmp and move it to app_dest.
+            selections = None
+            if model_request is not None:
+                selections = self._validate_model_request(
+                    model_request,
                     no_model_hint=f"Re-run without --model:\n  qai-hub-apps fetch {self.id}",
                 )
 
             staged = self._stage_app(tmp)
 
-            if is_model_required:
-                assert model_asset is not None
-                model_tmp, metadata = self._stage_and_validate_model(model_asset, tmp)
-                self._place_model_in_app(model_tmp, staged, metadata, model_asset)
+            if selections is not None:
+                self._bundle_models(selections, tmp, staged)
 
             self._write_manifest(staged)
 
@@ -607,8 +932,7 @@ class App:
 
     def _write_manifest(self, app_dir: Path) -> None:
         """Record the versions that fetched this app, keeping any model provenance."""
-        manifest = Manifest.load(app_dir)
-        manifest.cli_version = __version__
+        manifest = Manifest.load(app_dir, self.id)
         manifest.qai_hub_models_version = self.qaihm_version or str(QAIHM_VERSION)
         manifest.registry_version = Registry.load().version
         manifest.fetched_at = datetime.now(timezone.utc).isoformat()
@@ -646,7 +970,39 @@ class App:
             metadata_table.add_row([label, value])
         wrap_table_column(metadata_table, 1, wrap_on_commas=True)
         out.append(str(metadata_table))
+        out.append("")
+        out.append(str(self.supported_models_table()))
         return "\n".join(out)
+
+    def supported_models_table(self) -> PrettyTable:
+        """A model x app component grid of the model component filling each cell.
+
+        A model with a single component shows ``✓``. An app with a single
+        component lists its models instead.
+        """
+        components = list(self.supported_models.models)
+        table = PrettyTable()
+        table.title = "Supported Models"
+        if len(components) == 1:
+            table.header = False
+            table.align = "l"
+            refs = self.supported_models.models[components[0]]
+            table.add_row([", ".join(str(ref) for ref in refs)])
+            wrap_table_column(table, 0, wrap_on_commas=True)
+            return table
+        table.field_names = ["Model", *components]
+        table.align = "l"
+        for model_id in self.model_ids:
+            row = [model_id]
+            for component in components:
+                cells = []
+                for ref in self.supported_models.models[component]:
+                    if ref.model_id != model_id:
+                        continue
+                    cells.append(ref.component_key or "\u2713")
+                row.append(", ".join(cells))
+            table.add_row(row)
+        return table
 
     def detail_fields(self) -> list[tuple[str, str]]:
         fields: list[tuple[str, str]] = [
@@ -665,8 +1021,6 @@ class App:
             fields.append(("Use Case", self.use_case))
         if self.precisions:
             fields.append(("Precision", self.precisions[0]))
-        if self.related_models:
-            fields.append(("Models", ", ".join(str(m) for m in self.related_models)))
         if self.supported_devices:
             fields.append(("Supported Devices", ", ".join(self.supported_devices)))
         fields.append(("AI Hub Models", self.qaihm_version or str(QAIHM_VERSION)))
@@ -754,7 +1108,7 @@ class Registry:
         self,
         app_id: str,
         dest: Path,
-        model_asset: ModelAsset | None = None,
+        model_request: ModelRequest | None = None,
         overwrite: bool = False,
     ) -> Path:
         """Find app by ID and download + extract it. Returns the extraction path."""
@@ -768,7 +1122,7 @@ class Registry:
         if not is_app_supported(app):
             logger.warning("This app may not be supported on the current device.")
 
-        return app.fetch(dest, model_asset=model_asset, overwrite=overwrite)
+        return app.fetch(dest, model_request=model_request, overwrite=overwrite)
 
 
 def _make_app(info: AppInfo) -> App:

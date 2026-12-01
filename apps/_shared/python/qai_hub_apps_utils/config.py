@@ -29,20 +29,21 @@ class AppInfo:
         Precisions the app ships, e.g. ``["w8a8"]``.
     runtime
         Inference runtime, e.g. ``"tflite"``.
-    related_models
-        AI Hub model ids the app wraps.
-    model_file_paths
-        Model paths relative to the app, as declared in ``info.yaml``. An app
-        that picks its model at fetch time should prefer the filename it actually
-        loaded over this list.
+    model_components
+        App component name to model path relative to the app, from
+        ``supported_models.components`` ``dst_path``. Empty paths for apps that fetch their
+        models at runtime.
+    supported_models
+        App component name to the ``model_id[:component_key]`` entries that can
+        fill it, from ``supported_models.components`` ``aihm_model_ids``.
     """
 
     name: str = ""
     use_case: str = ""
     precisions: list[str] = field(default_factory=list)
     runtime: str = ""
-    related_models: list[str] = field(default_factory=list)
-    model_file_paths: list[str] = field(default_factory=list)
+    model_components: dict[str, str] = field(default_factory=dict)
+    supported_models: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, app_root: Path | None = None) -> AppInfo:
@@ -69,13 +70,26 @@ class AppInfo:
             parsed = None
         if not isinstance(parsed, dict):
             return cls()
+        supported = parsed.get("supported_models")
+        supported = supported if isinstance(supported, dict) else {}
+        entries = supported.get("components")
+        components = [
+            c
+            for c in (entries if isinstance(entries, list) else [])
+            if isinstance(c, dict)
+        ]
         return cls(
             name=str(parsed.get("name") or ""),
             use_case=str(parsed.get("use_case") or ""),
             precisions=[str(p) for p in parsed.get("precisions") or []],
             runtime=str(parsed.get("runtime") or ""),
-            related_models=[str(m) for m in parsed.get("related_models") or []],
-            model_file_paths=[str(p) for p in parsed.get("model_file_paths") or []],
+            model_components={
+                str(c.get("name")): str(c.get("dst_path") or "") for c in components
+            },
+            supported_models={
+                str(c.get("name")): [str(m) for m in c.get("aihm_model_ids") or []]
+                for c in components
+            },
         )
 
 
@@ -188,13 +202,19 @@ class ModelMetadata:
         return self.model_file.inputs[0]
 
     @classmethod
-    def load(cls, models_dir: Path) -> ModelMetadata:
-        """Read the ``metadata.json`` placed in *models_dir*.
+    def load(cls, models_dir: Path, component: str | None = None) -> ModelMetadata:
+        """Read the metadata placed in *models_dir*.
 
         Parameters
         ----------
         models_dir
             Directory containing the model files and their metadata.
+        component
+            App component (a ``supported_models.components`` ``name`` in
+            ``info.yaml``) to read ``<component>_metadata.json`` for, as
+            ``qai-hub-apps fetch`` places it for apps with several components.
+            Falls back to ``metadata.json``, which describes every model file of
+            an asset copied in by hand. Leave unset for single-component apps.
 
         Returns
         -------
@@ -204,11 +224,15 @@ class ModelMetadata:
         Raises
         ------
         FileNotFoundError
-            If ``metadata.json`` is not present in *models_dir*.
+            If no metadata file is present in *models_dir*.
         ValueError
             If the metadata declares no model files.
         """
         path = models_dir / METADATA_FILENAME
+        if component is not None:
+            component_path = models_dir / f"{component}_{METADATA_FILENAME}"
+            if component_path.exists() or not path.exists():
+                path = component_path
         if not path.exists():
             raise FileNotFoundError(
                 f"{path.name} not found at {path}. It ships alongside the model in "

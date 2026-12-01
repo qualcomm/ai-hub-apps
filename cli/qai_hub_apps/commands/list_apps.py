@@ -21,7 +21,7 @@ _CELLS: dict[str, Callable[[App], str]] = {
     "Runtime": lambda app: ", ".join(app.runtime),
     "Use Case": lambda app: app.use_case or "",
     "Precision": lambda app: ", ".join(app.precisions),
-    "Models": lambda app: ", ".join(app.related_models),
+    "Models": lambda app: ", ".join(app.model_ids),
     "Supported Devices": lambda app: ", ".join(app.supported_devices),
 }
 

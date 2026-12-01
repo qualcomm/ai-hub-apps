@@ -11,8 +11,11 @@ precisions: [float]
 app_type: 'ubuntu'
 static_img_filename: 'DDColor.png'
 app_repo_relative_path: 'colourization_ubuntu_py'
-model_file_paths:
-  - 'models/ddcolor.tflite'
+supported_models:
+  components:
+    - name: colourizer
+      dst_path: 'models/ddcolor.tflite'
+      aihm_model_ids: ['ddcolor']
 os:
   name: Ubuntu
   version: 24.04+
@@ -24,4 +27,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['ddcolor']

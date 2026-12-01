@@ -81,7 +81,7 @@ class AppInfoInternal(AppInfo):
     app_repo_url: str | None = None  # type: ignore[assignment]
 
     skip_test: str | None = None
-    skip_related_models_verify: str | None = None
+    skip_supported_models_verify: str | None = None
     supported_devices: list[SupportedDevice] = Field(  # type: ignore[assignment]
         default_factory=list
     )

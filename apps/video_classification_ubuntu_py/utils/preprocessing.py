@@ -13,6 +13,24 @@ import numpy as np
 import utils.constants as C
 
 
+def clip_layout(input_shape: list[int]) -> tuple[bool, int, tuple[int, int]]:
+    """Read a video model's clip layout from its 5-D input shape.
+
+    Parameters
+    ----------
+    input_shape
+        Input tensor shape, ``[1, T, H, W, C]`` or ``[1, C, T, H, W]``.
+
+    Returns
+    -------
+    tuple[bool, int, tuple[int, int]]
+        ``(channels_first, num_frames, (height, width))``.
+    """
+    if input_shape[1] == 3:
+        return True, input_shape[2], (input_shape[-2], input_shape[-1])
+    return False, input_shape[1], (input_shape[-3], input_shape[-2])
+
+
 def preprocess_frame(rgb_frame: np.ndarray, target_h: int, target_w: int) -> np.ndarray:
     """Preprocess one RGB frame into the model's spatial input.
 

@@ -289,9 +289,12 @@ def main(args: argparse.Namespace) -> None:
     # The bundle ships two models; resolve each by its output names so the app
     # does not depend on their file names.
     models_dir = Path(C.MODELS_DIR)
-    metadata = ModelMetadata.load(models_dir)
-    detector_file = find_model(metadata, C.DETECTOR_OUTPUTS)
-    box3d_file = find_model(metadata, C.BOX3D_OUTPUTS)
+    detector_file = find_model(
+        ModelMetadata.load(models_dir, C.DETECTOR_COMPONENT), C.DETECTOR_OUTPUTS
+    )
+    box3d_file = find_model(
+        ModelMetadata.load(models_dir, C.BOX3D_COMPONENT), C.BOX3D_OUTPUTS
+    )
     detector_layout = parse_nhwc_nchw(detector_file.inputs[0].shape, channels=3)
     box3d_layout = parse_nhwc_nchw(box3d_file.inputs[0].shape, channels=3)
     labels = load_labels(str(models_dir / C.LABELS_FILE))

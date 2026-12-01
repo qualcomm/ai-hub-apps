@@ -38,7 +38,7 @@ from utils.ocr_pipeline import OCRPipeline
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 
-# Model file locations, matching `model_file_paths` in info.yaml (populated by
+# Model file locations, matching the `supported_models` paths in info.yaml (populated by
 # `qai-hub-apps fetch`).
 DETECTOR_MODEL = "models/easyocr_detector.tflite"
 RECOGNIZER_MODEL = "models/easyocr_recognizer.tflite"

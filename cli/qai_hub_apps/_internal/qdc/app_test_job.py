@@ -186,9 +186,9 @@ class AppTestArtifactHandler(ABC):
     _DEVICE_ROOT: str  # bundle root on the device; set by each subclass
     _SEP: str  # device path separator (subclasses on Windows override)
 
-    def __init__(self, device_name: str, model_id: str, cli_spec: str) -> None:
+    def __init__(self, device_name: str, model_spec: str, cli_spec: str) -> None:
         self.device_name = device_name
-        self.model_id = model_id
+        self.model_spec = model_spec
         self.cli_spec = cli_spec
 
     def _stage_cli_artifacts(
@@ -221,7 +221,7 @@ class AppTestArtifactHandler(ABC):
         """Log the placeholder values substituted into a device script."""
         print(
             f"[qdc] {script} substitutions: DEVICE_NAME={self.device_name!r} "
-            f"MODEL_ID={self.model_id!r} CLI_SPEC={cli_spec!r} "
+            f"MODEL_SPEC={self.model_spec!r} CLI_SPEC={cli_spec!r} "
             f"REGISTRY_PATH={registry_device!r}"
         )
 
@@ -250,11 +250,11 @@ class AppTestLinuxArtifactHandler(AppTestArtifactHandler):
     def __init__(
         self,
         device_name: str,
-        model_id: str,
+        model_spec: str,
         cli_spec: str,
         use_docker: bool = False,
     ) -> None:
-        super().__init__(device_name, model_id, cli_spec)
+        super().__init__(device_name, model_spec, cli_spec)
         self.use_docker = use_docker
 
     @property
@@ -316,7 +316,7 @@ class AppTestLinuxArtifactHandler(AppTestArtifactHandler):
                     "<<USE_DOCKER>>", "true" if self.use_docker else "false"
                 )
                 .replace("<<DEVICE_NAME>>", self.device_name)
-                .replace("<<MODEL_ID>>", self.model_id)
+                .replace("<<MODEL_SPEC>>", self.model_spec)
                 .replace("<<CLI_SPEC>>", cli_spec)
                 .replace("<<REGISTRY_PATH>>", registry_device)
                 .replace(
@@ -384,7 +384,7 @@ class AppTestAndroidArtifactHandler(AppTestArtifactHandler):
         with open(dest_script, "w", encoding="utf-8") as f:
             f.write(
                 content.replace("<<DEVICE_NAME>>", self.device_name)
-                .replace("<<MODEL_ID>>", self.model_id)
+                .replace("<<MODEL_SPEC>>", self.model_spec)
                 .replace("<<CLI_SPEC>>", cli_spec)
                 .replace("<<REGISTRY_PATH>>", registry_device)
             )
@@ -460,7 +460,7 @@ class AppTestWindowsArtifactHandler(AppTestArtifactHandler):
         with open(dest_script, "w", encoding="utf-8") as f:
             f.write(
                 content.replace("<<DEVICE_NAME>>", self.device_name)
-                .replace("<<MODEL_ID>>", self.model_id)
+                .replace("<<MODEL_SPEC>>", self.model_spec)
                 .replace("<<CLI_SPEC>>", cli_spec)
                 .replace("<<REGISTRY_PATH>>", registry_device)
                 .replace(
@@ -483,19 +483,19 @@ class AppTestQDCJobs(QDCJobs):
         self,
         qdc_device: QDCDevice,
         device_name: str,
-        model_id: str,
+        model_spec: str,
         cli_spec: str,
         use_docker: bool = False,
     ) -> AppTestArtifactHandler:
         if qdc_device.iot_platform:
             return AppTestLinuxArtifactHandler(
-                device_name, model_id, cli_spec, use_docker=use_docker
+                device_name, model_spec, cli_spec, use_docker=use_docker
             )
         if qdc_device.mobile_platform:
-            return AppTestAndroidArtifactHandler(device_name, model_id, cli_spec)
+            return AppTestAndroidArtifactHandler(device_name, model_spec, cli_spec)
         if qdc_device.windows_platform:
             # windows containers are not supported on arm64
-            return AppTestWindowsArtifactHandler(device_name, model_id, cli_spec)
+            return AppTestWindowsArtifactHandler(device_name, model_spec, cli_spec)
         raise NotImplementedError(
             f"On-device app testing is not yet supported for this platform. "
             f"Device: {qdc_device.device.name!r}"
@@ -506,7 +506,7 @@ class AppTestQDCJobs(QDCJobs):
         qdc_device: QDCDevice,
         app_dir: str | os.PathLike,
         device_name: str,
-        model_id: str,
+        model_spec: str,
         cli_spec: str,
         use_docker: bool = False,
         save_bundle_dir: str | os.PathLike | None = None,
@@ -523,7 +523,7 @@ class AppTestQDCJobs(QDCJobs):
             Directory of the fetched app (output of ``qai-hub-apps fetch``).
         device_name
             Hub device name passed to ``qai-hub-apps test --device`` on the device.
-        model_id
+        model_spec
             Model id passed to ``qai-hub-apps test --model-id`` on the device.
         cli_spec
             Pip spec used to install the ``qai-hub-apps`` CLI on the device; replaced
@@ -548,7 +548,7 @@ class AppTestQDCJobs(QDCJobs):
         """
         curr_dirname = os.path.dirname(os.path.abspath(__file__))
         artifact_handler = self._get_artifact_handler(
-            qdc_device, device_name, model_id, cli_spec, use_docker
+            qdc_device, device_name, model_spec, cli_spec, use_docker
         )
 
         with tempfile.TemporaryDirectory() as tmpdirname:
@@ -574,7 +574,7 @@ def submit_app_bundle_to_qdc_device(
     api_token: str,
     device: str,
     app_dir: str | os.PathLike,
-    model_id: str,
+    model_spec: str,
     job_name: str = "App Test",
     use_docker: bool = False,
     cli_version: str | None = None,
@@ -586,7 +586,7 @@ def submit_app_bundle_to_qdc_device(
 
     The device installs the ``qai-hub-apps`` CLI from the bundled ``cli_wheel`` (deps
     from PyPI) and runs
-    ``qai-hub-apps test --app-path <bundle> --device <device> --model-id <model_id>``.
+    ``qai-hub-apps test --app-path <bundle> --device <device> --model-id <model_spec>``.
 
     Parameters
     ----------
@@ -596,8 +596,9 @@ def submit_app_bundle_to_qdc_device(
         Hub device name to run the job on (must be a key in HUB_DEVICE_TO_QDC_DEVICE_MAP).
     app_dir
         Directory of the fetched app (output of ``qai-hub-apps fetch``).
-    model_id
-        Model id the app was fetched with; passed to ``qai-hub-apps test --model-id``.
+    model_spec
+        ``component:model,...`` spec the app was fetched with; passed to
+        ``qai-hub-apps test --model-id``.
     job_name
         Name for the QDC job.
     use_docker
@@ -632,7 +633,7 @@ def submit_app_bundle_to_qdc_device(
         qdc_device,
         app_dir,
         device,
-        model_id,
+        model_spec,
         _cli_spec(cli_version),
         use_docker,
         save_bundle_dir,
@@ -715,10 +716,11 @@ if __name__ == "__main__":
         help="Directory of the fetched app (output of 'qai-hub-apps fetch').",
     )
     parser.add_argument(
-        "--model-id",
+        "--model-spec",
         type=str,
         required=True,
-        help="Model id the app should run (was fetched) with (passed to 'qai-hub-apps test').",
+        help="'component:model,...' spec the app was fetched with (passed to "
+        "'qai-hub-apps test').",
     )
     parser.add_argument(
         "--cli-version",
@@ -777,7 +779,7 @@ if __name__ == "__main__":
             api_token=args.api_token,
             device=args.device,
             app_dir=args.app_dir,
-            model_id=args.model_id,
+            model_spec=args.model_spec,
             job_name=args.job_name,
             use_docker=args.docker,
             cli_version=args.cli_version,

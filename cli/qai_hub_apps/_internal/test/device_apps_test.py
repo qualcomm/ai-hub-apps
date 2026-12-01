@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import subprocess
 from pathlib import Path
 
@@ -133,24 +134,31 @@ def _resolve_device(app_info: AppInfoInternal, device_override: str | None) -> D
     return tested_device
 
 
+def _safe_name(model_spec: str) -> str:
+    """*model_spec* with characters unsafe in file and job names replaced."""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", model_spec)
+
+
 def _select_models(app_info: AppInfoInternal, mode: str) -> list[str]:
+    """Return the ``component:model,...`` specs to test *app_info* with.
+
+    ``first`` uses each component's first listed model, ``random`` a random
+    combination, and ``all`` every combination of component models.
+    """
     # Apps with disable_cli_model_fetch download their model at runtime; the model is
     # never fetched, so yield a single param to avoid redundant fetch/build/device runs.
     if app_info.disable_cli_model_fetch:
         return ["no_model"]
-    models = app_info.related_models
-    if not models:
-        return []
+    combos = list(app_info.supported_models.combinations())
     if mode == "first":
-        return [models[0]]
-    if mode == "random":
-        return [random.choice(models)]
-    # "all"
-    return list(models)
+        combos = combos[:1]
+    elif mode == "random":
+        combos = [random.choice(combos)]
+    return [",".join(f"{c}:{ref}" for c, ref in combo.items()) for combo in combos]
 
 
 def _build_params(model_selection: str) -> list[tuple[AppInfoInternal, str]]:
-    """Build (app_info, model_id) pairs from the CLI registry.
+    """Build (app_info, model_spec) pairs from the CLI registry.
 
     Uses Registry.load() from CLI. For each app in the registry, loads the full AppInfoInternal from
     the local apps/<id>/info.yaml to access internal fields.
@@ -163,15 +171,15 @@ def _build_params(model_selection: str) -> list[tuple[AppInfoInternal, str]]:
     for app in Registry.load().apps:
         app_info, _ = AppInfoInternal.from_app(app.id)
         params.extend(
-            (app_info, model_id)
-            for model_id in _select_models(app_info, model_selection)
+            (app_info, model_spec)
+            for model_spec in _select_models(app_info, model_selection)
         )
     return params
 
 
 def _param_id(val: tuple[AppInfoInternal, str]) -> str:
-    app_info, model_id = val
-    return f"{app_info.id}-{model_id}"
+    app_info, model_spec = val
+    return f"{app_info.id}-{model_spec}"
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -196,13 +204,13 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 @pytest.fixture(scope="session")
 def fetched_dirs() -> dict[tuple[str, str], Path]:
-    """Maps (app_id, model_id) -> fetched app directory."""
+    """Maps (app_id, model_spec) -> fetched app directory."""
     return {}
 
 
 @pytest.fixture(scope="session")
 def built_dirs() -> dict[tuple[str, str], Path]:
-    """Maps (app_id, model_id) -> ready-to-test app directory."""
+    """Maps (app_id, model_spec) -> ready-to-test app directory."""
     return {}
 
 
@@ -213,13 +221,13 @@ def test_1_fetch_app(
     device_override: str | None,
 ) -> None:
     """Fetch app + model via qai-hub-apps CLI."""
-    app_info, model_id = app_to_test
+    app_info, model_spec = app_to_test
 
     if app_info.skip_test:
         pytest.skip(app_info.skip_test)
     device = _resolve_device(app_info, device_override)
 
-    out_parent = tmp_path_factory.mktemp(f"{app_info.id}__{model_id}")
+    out_parent = tmp_path_factory.mktemp(f"{app_info.id}__{_safe_name(model_spec)}")
     fetch_cmd = [
         "qai-hub-apps",
         "fetch",
@@ -232,12 +240,12 @@ def test_1_fetch_app(
     if not app_info.disable_cli_model_fetch:
         fetch_cmd += [
             "--model",
-            model_id,
+            model_spec,
             "--device",
             device.reference_device_name,
         ]
     _run_fetch(fetch_cmd)
-    fetched_dirs[(app_info.id, model_id)] = out_parent / app_info.id
+    fetched_dirs[(app_info.id, model_spec)] = out_parent / app_info.id
 
 
 def test_2_build_app(
@@ -248,12 +256,12 @@ def test_2_build_app(
     use_docker: bool,
 ) -> None:
     """Build the fetched app via the qai-hub-apps CLI."""
-    app_info, model_id = app_to_test
+    app_info, model_spec = app_to_test
 
     if test_stage == "fetch":
         pytest.skip("--test-stage=fetch; skipping build stage")
 
-    app_dir = fetched_dirs.get((app_info.id, model_id))
+    app_dir = fetched_dirs.get((app_info.id, model_spec))
     if app_dir is None:
         pytest.skip("Fetch stage did not succeed or was skipped")
 
@@ -264,7 +272,7 @@ def test_2_build_app(
         build_cmd.append("--no-docker")
     _run_build(build_cmd)
 
-    built_dirs[(app_info.id, model_id)] = app_dir
+    built_dirs[(app_info.id, model_spec)] = app_dir
 
 
 def test_3_on_device_app(
@@ -279,7 +287,7 @@ def test_3_on_device_app(
     save_bundle_dir: str | None,
 ) -> None:
     """Submit app to QDC for on-device execution."""
-    app_info, model_id = app_to_test
+    app_info, model_spec = app_to_test
 
     if test_stage in ("fetch", "build"):
         pytest.skip(f"--test-stage={test_stage}; skipping on-device stage")
@@ -290,7 +298,7 @@ def test_3_on_device_app(
             "cli_bundle fixture / --cli-wheel)."
         )
 
-    app_dir = built_dirs.get((app_info.id, model_id))
+    app_dir = built_dirs.get((app_info.id, model_spec))
     if app_dir is None:
         pytest.skip("Build stage did not succeed or was skipped")
 
@@ -318,12 +326,12 @@ def test_3_on_device_app(
         api_token=qdc_token,
         device=device,
         app_dir=app_dir,
-        model_id=model_id,
+        model_spec=model_spec,
         use_docker=use_docker,
         cli_version=cli_version,
         cli_wheel=cli_wheel,
         registry_path=registry_path,
-        job_name=f"{app_info.id}-{model_id}",
+        job_name=f"{app_info.id}-{_safe_name(model_spec)}",
         save_bundle_dir=save_bundle_dir,
     )
-    assert success, f"QDC job failed for {app_info.id} with model {model_id}"
+    assert success, f"QDC job failed for {app_info.id} with model {model_spec}"

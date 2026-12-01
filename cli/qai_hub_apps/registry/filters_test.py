@@ -109,11 +109,11 @@ def test_precision_no_match():
 
 def test_model_matches_substring():
     app_filter = AppFilter(models=("llama",))
-    assert app_filter.matches(_app(related_models=["llama_v3_2_3b_instruct"]))
+    assert app_filter.matches(_app(models=["llama_v3_2_3b_instruct"]))
 
 
 def test_model_no_match():
-    assert not AppFilter(models=("whisper",)).matches(_app(related_models=["yamnet"]))
+    assert not AppFilter(models=("whisper",)).matches(_app(models=["yamnet"]))
 
 
 def test_device_matches_leniently():

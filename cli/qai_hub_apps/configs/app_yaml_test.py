@@ -14,6 +14,7 @@ from qai_hub_apps.configs.app_yaml import (
     AppLanguage,
     AppType,
     AppUrl,
+    ComponentRef,
 )
 
 _REQUIRED_FIELDS: dict = dict(
@@ -27,8 +28,16 @@ _REQUIRED_FIELDS: dict = dict(
     app_repo_url="https://github.com/test/app",
     app_type="ubuntu",
     runtime="onnx",
-    related_models=["whisper_base"],
     precisions=["float"],
+    supported_models={
+        "components": [
+            {
+                "name": "model",
+                "dst_path": "models/model.onnx",
+                "aihm_model_ids": ["whisper_base"],
+            }
+        ]
+    },
 )
 
 
@@ -38,7 +47,7 @@ def test_app_info_required_fields():
     assert info.id == "my_app"
     assert info.app_type == AppType.UBUNTU
     assert info.runtime == ["onnx"]
-    assert info.related_models == ["whisper_base"]
+    assert info.model_ids == ["whisper_base"]
     assert info.precisions == ["float"]
 
 
@@ -56,11 +65,6 @@ def test_app_info_url_when_provided():
 def test_app_info_optional_languages_defaults_empty():
     info = AppInfo(**_REQUIRED_FIELDS)
     assert info.languages == []
-
-
-def test_app_info_optional_model_file_paths_defaults_empty():
-    info = AppInfo(**_REQUIRED_FIELDS)
-    assert info.model_file_paths == []
 
 
 def test_supported_devices_accepts_names():
@@ -131,7 +135,11 @@ use_case: Speech Recognition
 app_repo_url: https://github.com/test/app
 app_type: ubuntu
 runtime: onnx
-related_models: [whisper_base]
+supported_models:
+  components:
+    - name: model
+      dst_path: models/model.onnx
+      aihm_model_ids: [whisper_base]
 precisions: [float]
 languages: [Python]
 """
@@ -154,7 +162,11 @@ domain: Audio
 use_case: Speech Recognition
 app_repo_url: https://github.com/test/app
 app_type: ubuntu
-related_models: [whisper_base]
+supported_models:
+  components:
+    - name: model
+      dst_path: models/model.onnx
+      aihm_model_ids: [whisper_base]
 precisions: [float]
 """
     p = tmp_path / "app.yaml"
@@ -176,7 +188,11 @@ use_case: Speech Recognition
 app_repo_url: https://github.com/test/app
 app_type: not_a_real_platform
 runtime: [onnx]
-related_models: [whisper_base]
+supported_models:
+  components:
+    - name: model
+      dst_path: models/model.onnx
+      aihm_model_ids: [whisper_base]
 precisions: [float]
 """
     p = tmp_path / "app.yaml"
@@ -185,38 +201,80 @@ precisions: [float]
         AppInfo.from_yaml(p)
 
 
-def test_model_file_paths_and_dir_mutually_exclusive():
-    with pytest.raises(ValidationError, match="mutually exclusive"):
+_SUPPORTED_MODELS: list = [
+    {
+        "name": "encoder",
+        "dst_path": "models/encoder.onnx",
+        "aihm_model_ids": ["whisper_base:encoder", "whisper_small:encoder"],
+    },
+    {
+        "name": "decoder",
+        "dst_path": "models/decoder.onnx",
+        "aihm_model_ids": ["whisper_base:decoder"],
+    },
+]
+
+
+def _component(name: str, path: str, *model_ids: str) -> dict:
+    return {"name": name, "dst_path": path, "aihm_model_ids": list(model_ids)}
+
+
+def _with_supported_models(components: list, **extra) -> dict:
+    return {**_REQUIRED_FIELDS, "supported_models": {"components": components}, **extra}
+
+
+def test_supported_models_parses_and_round_trips():
+    info = AppInfo.model_validate(_with_supported_models(_SUPPORTED_MODELS))
+    assert info.supported_models is not None
+    ref = info.supported_models.models["encoder"][0]
+    assert ref == ComponentRef(model_id="whisper_base", component_key="encoder")
+    assert info.model_ids == ["whisper_base", "whisper_small"]
+    data = info.model_dump(mode="json")
+    assert AppInfo.model_validate(data) == info
+    assert data["supported_models"] == {"components": _SUPPORTED_MODELS}
+
+
+@pytest.mark.parametrize("value", ["", ":key", "model:", "a:b:", "a:b:x||y", "a:b:c:d"])
+def test_component_ref_rejects_malformed(value):
+    with pytest.raises(ValidationError, match="Invalid model reference"):
+        ComponentRef.model_validate(value)
+
+
+@pytest.mark.parametrize(
+    ("supported", "match"),
+    [
+        ([], "must not be empty"),
+        (
+            [_component("a", "m/a.onnx", "x"), _component("a", "m/b.onnx", "x")],
+            "names must be unique",
+        ),
+        ([_component("a", "m/a.onnx")], "aihm_model_ids must not be empty"),
+        (
+            [_component("a", "m/a.onnx", "whisper_base", "whisper_base")],
+            "duplicate entries",
+        ),
+        (
+            [
+                _component("a", "m/a.onnx", "whisper_base"),
+                _component("b", "m/a.onnx", "whisper_base"),
+            ],
+            "paths must be unique",
+        ),
+    ],
+)
+def test_supported_models_validation(supported, match):
+    with pytest.raises(ValidationError, match=match):
+        AppInfo.model_validate(_with_supported_models(supported))
+
+
+def test_disable_cli_model_fetch_requires_no_paths():
+    with pytest.raises(ValidationError, match="leave out every"):
         AppInfo.model_validate(
-            {
-                **_REQUIRED_FIELDS,
-                "model_file_paths": ["models/a.onnx"],
-                "model_file_dir": "models",
-            }
+            _with_supported_models(_SUPPORTED_MODELS, disable_cli_model_fetch=True)
         )
 
 
-def test_disable_cli_model_fetch_forbids_model_location():
-    with pytest.raises(ValidationError, match="disable_cli_model_fetch"):
-        AppInfo(
-            **_REQUIRED_FIELDS,
-            disable_cli_model_fetch=True,
-            model_file_dir="models",
-        )
-
-
-def test_model_file_paths_must_share_a_parent():
-    with pytest.raises(ValidationError, match="same parent directory"):
-        AppInfo.model_validate(
-            {
-                **_REQUIRED_FIELDS,
-                "model_file_paths": ["models/a.onnx", "assets/b.onnx"],
-            }
-        )
-
-
-def test_model_file_paths_in_one_dir_is_allowed():
-    info = AppInfo.model_validate(
-        {**_REQUIRED_FIELDS, "model_file_paths": ["models/a.onnx", "models/b.onnx"]}
-    )
-    assert len(info.model_file_paths) == 2
+def test_empty_path_requires_disable_cli_model_fetch():
+    supported = [{"name": "llm", "aihm_model_ids": ["qwen3_4b"]}]
+    with pytest.raises(ValidationError, match="needs a destination path"):
+        AppInfo.model_validate(_with_supported_models(supported))

@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.errors import InvalidArgumentError
 from qai_hub_apps.experimental.commands.switch_model import run_switch_model
 from qai_hub_apps.registry.base import App, Registry
 
-MODEL = ModelAsset(model_id="m")
+MODEL = ModelRequest(model_arg="m", kind="id")
 
 
 def test_switch_model_not_a_dir_raises(tmp_path, sample_registry_yaml):

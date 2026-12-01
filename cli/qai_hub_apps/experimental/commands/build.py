@@ -15,7 +15,7 @@ import yaml
 from qai_hub_apps import _is_dev
 from qai_hub_apps.commands.fetch import run_fetch
 from qai_hub_apps.configs.app_yaml import INFO_FILENAME, AppType
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.errors import InvalidArgumentError, QAIHubAppsError
 from qai_hub_apps.experimental.validate import ensure_build_supported
 from qai_hub_apps.registry import App, Registry
@@ -48,7 +48,7 @@ def _prepare_app(
     app_path: Path | None,
     output_dir: Path,
     registry: Registry,
-    model_asset: ModelAsset | None,
+    model_request: ModelRequest | None,
     overwrite: bool = False,
 ) -> tuple[App, Path, bool]:
     """Return the ``(App, app_dir, did_fetch)`` to build, fetching it if needed."""
@@ -65,8 +65,8 @@ def _prepare_app(
         logger.debug("Building in place from path %s", app_dir)
         app = resolve_app_from_dir(app_dir, registry)
         did_fetch = False
-        if model_asset is not None:
-            did_fetch = app.switch_model(app_dir, model_asset)
+        if model_request is not None:
+            did_fetch = app.switch_model(app_dir, model_request)
         return app, app_dir, did_fetch
 
     assert app_id is not None
@@ -79,11 +79,11 @@ def _prepare_app(
             candidate.as_posix(),
         )
         did_fetch = False
-        if model_asset is not None:
-            did_fetch = app.switch_model(candidate, model_asset)
+        if model_request is not None:
+            did_fetch = app.switch_model(candidate, model_request)
         return app, candidate, did_fetch
 
-    if model_asset is None and not app.disable_cli_model_fetch:
+    if model_request is None and not app.disable_cli_model_fetch:
         raise InvalidArgumentError(
             f"Building '{app.id}' requires fetching it, but no model was "
             "provided. Pass --model / --model-id / --model-path, or build an "
@@ -91,7 +91,9 @@ def _prepare_app(
             f"See the models this app supports:\n  qai-hub-apps info {app.id}"
         )
     logger.debug("Fetching '%s' into %s (overwrite=%s)", app.id, output_dir, overwrite)
-    app_dir = run_fetch(app.id, output_dir, registry, model_asset, overwrite=overwrite)
+    app_dir = run_fetch(
+        app.id, output_dir, registry, model_request, overwrite=overwrite
+    )
     return app, app_dir, True
 
 
@@ -131,7 +133,7 @@ def run_build(
     app_path: Path | None,
     output_dir: Path,
     registry: Registry,
-    model_asset: ModelAsset | None,
+    model_request: ModelRequest | None,
     use_docker: bool = True,
     clean: bool = False,
     overwrite: bool = False,
@@ -145,7 +147,7 @@ def run_build(
         clean,
     )
     app, app_dir, did_fetch = _prepare_app(
-        app_id, app_path, output_dir, registry, model_asset, overwrite=overwrite
+        app_id, app_path, output_dir, registry, model_request, overwrite=overwrite
     )
     ensure_build_supported(app, use_docker)
 

@@ -114,10 +114,17 @@ qai-hub-apps info <app_id>
 | Domain            | Audio                  |
 | Use Case          | Speech Recognition     |
 | Precision         | float                  |
-| Models            | whisper_base           |
 | Supported Devices | Snapdragon X Elite CRD |
 | AI Hub Models     | 0.53.1                 |
 +-------------------+------------------------+
+
++----------------------------------+
+|         Supported Models         |
++--------------+---------+---------+
+| Model        | encoder | decoder |
++--------------+---------+---------+
+| whisper_base | encoder | decoder |
++--------------+---------+---------+
 ```
 
 ### fetch
@@ -133,6 +140,9 @@ qai-hub-apps fetch <app_id> --model <model_id> --chipset <chipset>
 
 # Download app source + bundle a locally-exported model
 qai-hub-apps fetch <app_id> --model <path/to/model>
+
+# Apps with several model components: pick a model per component
+qai-hub-apps fetch <app_id> --model encoder:<model_a>,decoder:<model_b>
 ```
 
 | Flag | Description |
@@ -145,6 +155,13 @@ qai-hub-apps fetch <app_id> --model <path/to/model>
 | `--device DEVICE` | Target device for the model download. Only applies to a downloaded model (`--model <id>` or `--model-id`); not valid with a local model path |
 
 `--model`, `--model-id`, and `--model-path` are mutually exclusive.
+
+Some apps need several models, one per **component** (e.g. a detector and a
+classifier); `qai-hub-apps info <app_id>` lists each component and the models it
+accepts. A single model (`--model <model_id>`) must provide every component.
+To mix models, name each component: `--model <component>:<model>,...`, where
+`<model>` is a model ID, a local export path, or `<model_id>:<component_key>`
+when one model offers more than one matching component.
 
 On success, the path to the fetched app directory is printed.
 

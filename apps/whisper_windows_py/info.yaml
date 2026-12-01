@@ -16,10 +16,14 @@ os:
   version: 11+
 languages: ['Python']
 use_case: 'Speech Recognition'
-related_models: [whisper_base]
-model_file_paths:
-  - 'models/encoder.onnx'
-  - 'models/decoder.onnx'
+supported_models:
+  components:
+    - name: encoder
+      dst_path: 'models/encoder.onnx'
+      aihm_model_ids: ['whisper_base:encoder']
+    - name: decoder
+      dst_path: 'models/decoder.onnx'
+      aihm_model_ids: ['whisper_base:decoder']
 supported_devices:
   - name: "Snapdragon X Elite CRD"
     status: "Tested"

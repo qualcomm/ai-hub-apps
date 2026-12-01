@@ -11,9 +11,14 @@ precisions: [w8a8]
 app_type: 'ubuntu'
 static_img_filename: 'app_screen.png'
 app_repo_relative_path: 'easyocr_ubuntu_py'
-model_file_paths:
-  - 'models/easyocr_detector.tflite'
-  - 'models/easyocr_recognizer.tflite'
+supported_models:
+  components:
+    - name: detector
+      dst_path: 'models/easyocr_detector.tflite'
+      aihm_model_ids: ['easyocr:detector']
+    - name: recognizer
+      dst_path: 'models/easyocr_recognizer.tflite'
+      aihm_model_ids: ['easyocr:recognizer']
 os:
   name: Ubuntu
   version: 24.04+
@@ -25,4 +30,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['easyocr']

@@ -36,7 +36,7 @@ def test_run_app(capfd: pytest.CaptureFixture[str]) -> None:
         "--device",
         "<<DEVICE_NAME>>",
         "--model-id",
-        "<<MODEL_ID>>",
+        "<<MODEL_SPEC>>",
     ]
     if "<<REGISTRY_PATH>>":
         test_args += ["--registry", "<<REGISTRY_PATH>>"]

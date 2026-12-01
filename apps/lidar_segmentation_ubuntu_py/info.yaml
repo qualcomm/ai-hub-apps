@@ -11,8 +11,11 @@ precisions: [float]
 app_type: 'ubuntu'
 static_img_filename: 'SalsaNext.png'
 app_repo_relative_path: 'lidar_segmentation_ubuntu_py'
-model_file_paths:
-  - 'models/salsanext.tflite'
+supported_models:
+  components:
+    - name: segmenter
+      dst_path: 'models/salsanext.tflite'
+      aihm_model_ids: ['salsanext']
 os:
   name: Ubuntu
   version: 24.04+
@@ -24,4 +27,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['salsanext']

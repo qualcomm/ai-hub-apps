@@ -19,6 +19,11 @@
 | Domain        | Audio              |
 | Use Case      | Speech Recognition |
 | Precision     | float              |
-| Models        | whisper_base       |
 | AI Hub Models | 0.30.0             |
 +---------------+--------------------+
+
++-----------------------------+
+|       Supported Models      |
++-----------------------------+
+| whisper_base, whisper_large |
++-----------------------------+

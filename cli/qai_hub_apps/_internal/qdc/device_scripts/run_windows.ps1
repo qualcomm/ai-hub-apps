@@ -60,7 +60,7 @@ python -m venv `$CliVenv
 . "`$CliVenv\Scripts\Activate.ps1"
 python -m pip install @pipArgs '<<CLI_SPEC>>'
 Write-Host "Running app test ..."
-`$testArgs = @('--app-path', "$AppDir", '--device', '<<DEVICE_NAME>>', '--model-id', '<<MODEL_ID>>')
+`$testArgs = @('--app-path', "$AppDir", '--device', '<<DEVICE_NAME>>', '--model-id', '<<MODEL_SPEC>>')
 if ('<<REGISTRY_PATH>>' -ne '') { `$testArgs += @('--registry', '<<REGISTRY_PATH>>') }
 qai-hub-apps test @testArgs
 `$cmdExitCode = `$LASTEXITCODE

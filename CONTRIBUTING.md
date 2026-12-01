@@ -260,25 +260,67 @@ Every app must have an `info.yaml`. Copy from a similar app and adjust.
 | `runtime` | closed enum | `tflite` \| `onnx` \| `genie` \| `precompiled_qnn_onnx` \| … — must be an existing `TargetRuntime` value (a new one needs an upstream `qai_hub_models` change) |
 | `status` | closed enum | Lifecycle stage — see [App Status](#app-status). Set `unpublished` until ready |
 | `languages` | list | e.g. `['Java']`, `['Python']`, `['Java', 'C++']` |
-| `related_models` | list | All compatible model IDs (used for CLI fetch + testing). The first entry is the seed model tested on-device. CI fails if any entry has no AI Hub Models asset matching the app's `runtime`/`precisions`/`supported_devices` |
 | `precisions` | list | e.g. `[float]`, `[w4a16]` |
 | `supported_devices` | list of mappings | Each entry has `name` (**must match a key in `HUB_DEVICE_TO_QDC_DEVICE_MAP`** in `cli/qai_hub_apps/_internal/qdc/qdc_jobs.py`) and `status` (`Tested` \| `Not Tested`, default `Not Tested`). Exactly one entry must be `Tested` — that is the device the app is tested on in CI. See [Supported devices](#supported-devices) |
 | `license_type` | `bsd-3-clause` | License (almost always BSD-3) |
 | `license_url` | string | Link to LICENSE file |
 | `app_repo_relative_path` | string | Path within the public repo, usually `id` (e.g. `image_classification_android`) |
+| `supported_models` | mapping | The model components the app needs, where each goes, and which AI Hub models can fill it. See [Supported models](#supported-models) |
 
 ### Optional fields
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `model_file_paths` | — | **Required** (if not using `model_file_dir`) — relative destination paths for each downloaded model file; all paths must share the same parent directory |
-| `model_file_dir` | — | **Required** (if not using `model_file_paths`) — single directory to extract all model files into; mutually exclusive with `model_file_paths` |
-| `disable_cli_model_fetch` | `false` | Set `true` for apps that **download their model at runtime** instead of bundling a model asset. Mutually exclusive with `model_file_paths` / `model_file_dir`. Without it, `fetch` fails trying to download a non-existent asset. |
+| `disable_cli_model_fetch` | `false` | Set `true` for apps that **download their model at runtime** instead of bundling a model asset. Every `supported_models.components` entry must then leave out `dst_path`. Not needed for `published_website_only` apps, which are never fetched by the CLI and may leave out paths without it. Without it, `fetch` fails trying to download a non-existent asset. |
 | `deprecation_notice` | — | Message shown by the CLI for `deprecated` apps. If unset, a default deprecation message is used |
 | `skip_test` | — | String reason to skip CI testing |
-| `skip_related_models_verify` | — | String reason to skip `related_models` verification for this app |
+| `skip_supported_models_verify` | — | String reason to skip supported-model verification for this app |
 | `app_repo_url` | — | Explicit GitHub URL (overrides `app_repo_relative_path` — use for external repos) |
 | `qaihm_version` | — | Explicit Qualcomm AI Hub Models CLI version to use when dowloading model assets. By default, the installed version of the models-cli is used, if provided, this version will be used instead |
+
+### Supported models
+
+`supported_models` declares the model **components** an app needs, where each
+one is placed, and which AI Hub model components can fill it:
+
+```yaml
+supported_models:
+  components:
+    - name: encoder                  # app component
+      dst_path: models/encoder.onnx      # destination path, relative to the app
+      aihm_model_ids: [whisper_base:encoder, whisper_small:encoder]  # 'model_id' or 'model_id:component_key'
+    - name: decoder
+      dst_path: models/decoder.onnx
+      aihm_model_ids: [whisper_base:decoder]
+```
+
+- A model's component keys are the `model_files[].filename` stems in its asset
+  `metadata.json` (`palm_detector_onnx/palm_detector.onnx` -> `palm_detector`).
+  A bare `model_id` entry is for a model with exactly one component.
+- The model IDs in `aihm_model_ids` are the models the app supports. CI fails if any of
+  them has no AI Hub Models asset matching the app's
+  `runtime`/`precisions`/`supported_devices`.
+- Device tests fetch each component's **first** listed model, passing
+  `--model <component>:<first entry>,...`; `--model-selection all` tests every
+  combination of component models.
+- `qai-hub-apps info <app_id>` shows a grid of the supported models against the
+  app's components.
+- Apps that download their models at runtime (`disable_cli_model_fetch: true`)
+  still declare their models, with one component and no `dst_path`:
+
+  ```yaml
+  disable_cli_model_fetch: true
+  supported_models:
+    components:
+      - name: llm
+        aihm_model_ids: [qwen3_4b, phi_4_mini_instruct]
+  ```
+- On fetch, each component's model file is renamed to its destination; its
+  supplementary files (those in the same folder of the asset, or at its root) are
+  placed next to it under their own names. Every file in the asset must be listed
+  in its `metadata.json`. Two components bringing different files with the same
+  name is an error. A single-component app gets `metadata.json`; otherwise each
+  component gets `<component>_metadata.json`, both in the proto JSON format.
 
 ### Supported devices
 

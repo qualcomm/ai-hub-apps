@@ -12,7 +12,7 @@ from qai_hub_models_cli.args import flatten_multi_arg
 from qai_hub_apps import PACKAGE_NAME, __version__, _is_dev
 from qai_hub_apps.commands.fetch import run_fetch
 from qai_hub_apps.commands.list_apps import run_info, run_list
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.errors import (
     AppNotFoundError,
     InvalidArgumentError,
@@ -38,36 +38,31 @@ logger = logging.getLogger(__name__)
 USE_CONFIGURED_DEVICE = "<configured>"
 
 
-def _resolve_model_asset(
+def _resolve_model_request(
     model: str | None,
     model_id: str | None,
     model_path: Path | None,
     chipset: str | None,
     device: str | None,
-) -> ModelAsset | None:
-    """Build a ModelAsset from the --model / --model-id / --model-path args.
+) -> ModelRequest | None:
+    """Build a ModelRequest from the --model / --model-id / --model-path args.
 
-    --model-id and --model-path are explicit. Plain --model is auto-resolved: an
-    existing path is treated as a local export, otherwise as a model ID. (A
-    --model value that is both a supported model and a path is rejected later,
-    in App.fetch, with a hint to use the explicit flags.)
+    --model-id and --model-path are explicit. Plain --model is auto-resolved per
+    entry: an existing path is treated as a local export, otherwise as a model
+    ID. (A --model value that is both a supported model and a path is rejected
+    later, in App.fetch, with a hint to use the explicit flags.)
 
     --chipset and --device are mutually exclusive (enforced by argparse).
     """
     if model_id is not None:
-        return ModelAsset(model_id=model_id, chipset=chipset, device=device)
+        return ModelRequest(
+            model_arg=model_id, kind="id", chipset=chipset, device=device
+        )
     if model_path is not None:
-        # Resolve to an absolute path so it can never collide with a model id.
-        return ModelAsset(path=model_path.resolve())
+        return ModelRequest(model_arg=str(model_path), kind="path")
     if model is None:
         return None
-    path = Path(model)
-    if path.exists():
-        if chipset is not None or device is not None:
-            flag = "--device" if device is not None else "--chipset"
-            logger.warning("%s is ignored when --model is a local path.", flag)
-        return ModelAsset(path=path)
-    return ModelAsset(model_id=model, chipset=chipset, device=device)
+    return ModelRequest(model_arg=model, kind="auto", chipset=chipset, device=device)
 
 
 def _resolve_list_device(device: str | None) -> str | None:
@@ -333,6 +328,9 @@ def main() -> None:
             metavar="MODEL_ID_OR_PATH",
             help="Model to bundle: a model ID to download (must be supported by the app), "
             "or a path to a locally-exported model (directory or .zip). "
+            "For apps with several model components, set each one with "
+            "COMPONENT:MODEL[,COMPONENT:MODEL...], where MODEL is a model ID, "
+            "MODEL_ID:COMPONENT_KEY or a path. "
             "Use --model-id or --model-path to be explicit",
         )
         model_group.add_argument(
@@ -340,7 +338,8 @@ def main() -> None:
             dest="model_id",
             default=None,
             metavar="MODEL_ID",
-            help="Model ID to download (must be supported by the app)",
+            help="Model ID to download (must be supported by the app); "
+            "COMPONENT:MODEL_ID[:COMPONENT_KEY],... for apps with several components",
         )
         model_group.add_argument(
             "--model-path",
@@ -348,7 +347,8 @@ def main() -> None:
             default=None,
             type=Path,
             metavar="PATH",
-            help="Path to a locally-exported model (directory or .zip)",
+            help="Path to a locally-exported model (directory or .zip); "
+            "COMPONENT:PATH,... for apps with several components",
         )
         target_group = p.add_mutually_exclusive_group()
         target_group.add_argument(
@@ -561,18 +561,18 @@ def main() -> None:
         elif args.command == "info":
             run_info(args.app_id, registry)
         elif args.command == "fetch":
-            model_asset = _resolve_model_asset(
+            model_request = _resolve_model_request(
                 args.model, args.model_id, args.model_path, args.chipset, args.device
             )
             run_fetch(
                 args.app_id,
                 args.output_dir,
                 registry,
-                model_asset,
+                model_request,
                 overwrite=args.overwrite,
             )
         elif args.command == "build":
-            model_asset = _resolve_model_asset(
+            model_request = _resolve_model_request(
                 args.model, args.model_id, args.model_path, args.chipset, args.device
             )
             app_id, app_path = _resolve_app_target(
@@ -589,13 +589,13 @@ def main() -> None:
                 app_path,
                 args.output_dir,
                 registry,
-                model_asset,
+                model_request,
                 use_docker=not args.no_docker,
                 clean=args.clean,
                 overwrite=args.overwrite,
             )
         elif args.command in ("run", "test"):
-            model_asset = _resolve_model_asset(
+            model_request = _resolve_model_request(
                 args.model, args.model_id, args.model_path, args.chipset, args.device
             )
             app_id, app_path = _resolve_app_target(
@@ -612,7 +612,7 @@ def main() -> None:
                 app_path,
                 args.output_dir,
                 registry,
-                model_asset,
+                model_request,
                 use_docker=not args.no_docker,
                 clean=args.clean,
                 overwrite=args.overwrite,
@@ -620,11 +620,11 @@ def main() -> None:
                 test=args.command == "test",
             )
         elif args.command == "switch-model":
-            model_asset = _resolve_model_asset(
+            model_request = _resolve_model_request(
                 args.model, args.model_id, args.model_path, args.chipset, args.device
             )
-            assert model_asset is not None
-            run_switch_model(args.app_path, registry, model_asset)
+            assert model_request is not None
+            run_switch_model(args.app_path, registry, model_request)
         elif args.command == "configure":
             run_configure(args.device, show=args.show)
     except QAIHubAppsError as e:

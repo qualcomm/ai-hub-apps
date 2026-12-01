@@ -37,10 +37,10 @@ def parse_results(results_dir: str) -> dict[tuple[str, str], dict[str, str]]:
                 stage = "build"
             else:
                 stage = "on_device"
-            # nodeid: path::test_N_name[app_id-model_id]
+            # nodeid: path::test_N_name[app_id-model_spec]
             param = nodeid.split("[")[1].rstrip("]")
-            # _param_id format: app_id-model_id
-            app_id, model_id = param.rsplit("-", 1)
+            # App ids never contain '-'; a model spec may.
+            app_id, model_id = param.split("-", 1)
             matrix.setdefault((app_id, model_id), {})[stage] = test["outcome"]
     return matrix
 

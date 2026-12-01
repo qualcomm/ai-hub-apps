@@ -42,8 +42,20 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+def single_model(*model_ids: str, path: str = "models/model.onnx") -> dict:
+    """``supported_models`` for one component ``model`` at *path*."""
+    return {
+        "components": [
+            {"name": "model", "dst_path": path, "aihm_model_ids": list(model_ids)}
+        ]
+    }
+
+
 def app_info_defaults(**overrides: object) -> dict:
-    """The AppInfo field defaults shared by the CLI and internal factories."""
+    """The AppInfo field defaults shared by the CLI and internal factories.
+
+    ``models=[...]`` is shorthand for a single-component ``supported_models``.
+    """
     defaults: dict = dict(
         name="Test App",
         id="test_app",
@@ -55,11 +67,23 @@ def app_info_defaults(**overrides: object) -> dict:
         app_repo_url="https://github.com/test/app",
         app_type=AppType.UBUNTU,
         runtime="onnx",
-        related_models=["test_model"],
+        supported_models=single_model("test_model"),
         precisions=["float"],
         languages=[AppLanguage.PYTHON],
         url=None,
     )
+    models = overrides.pop("models", None)
+    if models is not None:
+        defaults["supported_models"] = single_model(*models)  # type: ignore[misc]
+    if overrides.get("disable_cli_model_fetch"):
+        sm = overrides.get("supported_models", defaults["supported_models"])
+        overrides["supported_models"] = {
+            **sm,  # type: ignore[dict-item]
+            "components": [
+                {k: v for k, v in c.items() if k != "dst_path"}
+                for c in sm["components"]  # type: ignore[index]
+            ],
+        }
     defaults.update(overrides)
     return defaults
 
@@ -176,7 +200,11 @@ apps:
   app_repo_url: https://github.com/test/app
   app_type: ubuntu
   runtime: onnx
-  related_models: [test_model]
+  supported_models:
+    components:
+      - name: model
+        dst_path: models/model.onnx
+        aihm_model_ids: [test_model]
   precisions: [float]
   languages: [Python]
 """

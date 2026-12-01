@@ -4,6 +4,7 @@
 # ---------------------------------------------------------------------
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import subprocess
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from qai_hub_apps import _is_dev
 from qai_hub_apps.configs.app_yaml import AppType
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.errors import QAIHubAppsError
 from qai_hub_apps.experimental.commands.build import resolve_app_from_dir, run_build
 from qai_hub_apps.experimental.commands.configure import (
@@ -91,7 +92,7 @@ def run_run(
     app_path: Path | None,
     output_dir: Path,
     registry: Registry,
-    model_asset: ModelAsset | None,
+    model_request: ModelRequest | None,
     use_docker: bool = True,
     clean: bool = False,
     overwrite: bool = False,
@@ -130,8 +131,8 @@ def run_run(
         run_docker = False
 
     override = (
-        resolve_device_info(model_asset.device)
-        if model_asset is not None and model_asset.device
+        resolve_device_info(model_request.device)
+        if model_request is not None and model_request.device
         else None
     )
     # Android apps run on a mobile device, not the configured environment device,
@@ -158,32 +159,27 @@ def run_run(
             )
 
     ensure_run_supported(app, device, run_docker)
-    if (
-        require_build
-        and model_asset is None
-        and app.related_models
-        and not app.disable_cli_model_fetch
-    ):
-        default_model = app.related_models[0]
-        logger.info(
-            "No model specified; using '%s' for device '%s'.",
-            default_model,
-            device.name,
-        )
-        model_asset = ModelAsset(model_id=default_model, device=device.name)
+    if require_build and model_request is None:
+        model_request = app.default_model_request(device=device.name)
+        if model_request is not None:
+            logger.info(
+                "No model specified; using '%s' for device '%s'.",
+                model_request.model_arg,
+                device.name,
+            )
 
     if (
-        model_asset is not None
-        and model_asset.device is None
-        and model_asset.chipset is None
+        model_request is not None
+        and model_request.device is None
+        and model_request.chipset is None
     ):
-        model_asset = model_asset.model_copy(update={"device": device.name})
+        model_request = dataclasses.replace(model_request, device=device.name)
 
     need_model_switch = (
         not app.disable_cli_model_fetch
-        and model_asset is not None
+        and model_request is not None
         and app_path is not None
-        and not app.bundles(app_path, model_asset)
+        and not app.bundles(app_path, model_request)
     )
 
     if require_build or clean or need_model_switch:
@@ -192,7 +188,7 @@ def run_run(
             app_path,
             output_dir,
             registry,
-            model_asset,
+            model_request,
             use_docker=use_docker,
             clean=clean,
             overwrite=overwrite,

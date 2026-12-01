@@ -1,5 +1,5 @@
-schema_version: '1.2'
-min_cli_version: 0.30.1
+schema_version: '1.3'
+min_cli_version: 0.41.0
 apps:
 - name: Image Colourization
   id: colourization_ubuntu_py
@@ -12,17 +12,19 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - ddcolor
   precisions:
   - float
+  supported_models:
+    components:
+    - name: colourizer
+      dst_path: models/ddcolor.tflite
+      aihm_model_ids:
+      - ddcolor
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/ddcolor.tflite
 - name: Depth Estimation
   id: depth_estimation_ubuntu_py
   status: published
@@ -34,20 +36,22 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - depth_anything_v3
-  - depth_anything_v2
-  - depth_anything
-  - midas
   precisions:
   - float
+  supported_models:
+    components:
+    - name: depth_estimator
+      dst_path: models/depth_anything.tflite
+      aihm_model_ids:
+      - depth_anything_v3
+      - depth_anything_v2
+      - depth_anything
+      - midas
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/depth_anything.tflite
 - name: EasyOCR Text Recognition
   id: easyocr_ubuntu_py
   status: published
@@ -59,18 +63,23 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - easyocr
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: detector
+      dst_path: models/easyocr_detector.tflite
+      aihm_model_ids:
+      - easyocr:detector
+    - name: recognizer
+      dst_path: models/easyocr_recognizer.tflite
+      aihm_model_ids:
+      - easyocr:recognizer
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/easyocr_detector.tflite
-  - models/easyocr_recognizer.tflite
 - name: Face Recognition
   id: face_recognition_ubuntu_py
   status: published
@@ -82,17 +91,19 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - cavaface
   precisions:
   - float
+  supported_models:
+    components:
+    - name: face_embedder
+      dst_path: models/cavaface.tflite
+      aihm_model_ids:
+      - cavaface
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/cavaface.tflite
 - name: GenieX Chat Android
   id: geniex_chat_android
   status: published
@@ -105,22 +116,25 @@ apps:
   runtime:
   - geniex_qairt
   - geniex_llamacpp
-  related_models:
-  - qwen3_0_6b
-  - qwen3_1_7b
-  - ministral_3_3b_instruct_2512
-  - granite_4_0_micro
-  - phi_4_mini_instruct
-  - gemma_4_e2b_it
-  - gemma_4_e4b_it
-  - qwen3_5_0_8b
-  - qwen3_5_2b
-  - qwen3_vl_2b_instruct
-  - qwen3_vl_4b_instruct
-  - qwen3_4b
-  - qwen3_4b_instruct_2507
-  - qwen2_5_vl_7b_instruct
   precisions: []
+  supported_models:
+    components:
+    - name: llm
+      aihm_model_ids:
+      - qwen3_0_6b
+      - qwen3_1_7b
+      - ministral_3_3b_instruct_2512
+      - granite_4_0_micro
+      - phi_4_mini_instruct
+      - gemma_4_e2b_it
+      - gemma_4_e4b_it
+      - qwen3_5_0_8b
+      - qwen3_5_2b
+      - qwen3_vl_2b_instruct
+      - qwen3_vl_4b_instruct
+      - qwen3_4b
+      - qwen3_4b_instruct_2507
+      - qwen2_5_vl_7b_instruct
   languages:
   - Kotlin
   - Java
@@ -139,34 +153,36 @@ apps:
   app_type: android
   runtime:
   - tflite
-  related_models:
-  - convnext_tiny
-  - densenet121
-  - efficientnet_b0
-  - googlenet
-  - inception_v3
-  - mnasnet05
-  - mobilenet_v2
-  - mobilenet_v3_large
-  - mobilenet_v3_small
-  - regnet
-  - resnet101
-  - resnet18
-  - resnet50
-  - resnext101
-  - resnext50
-  - shufflenet_v2
-  - squeezenet1_1
-  - vit
-  - wideresnet50
   precisions:
   - float
+  supported_models:
+    components:
+    - name: classifier
+      dst_path: src/main/assets/classifier.tflite
+      aihm_model_ids:
+      - convnext_tiny
+      - densenet121
+      - efficientnet_b0
+      - googlenet
+      - inception_v3
+      - mnasnet05
+      - mobilenet_v2
+      - mobilenet_v3_large
+      - mobilenet_v3_small
+      - regnet
+      - resnet101
+      - resnet18
+      - resnet50
+      - resnext101
+      - resnext50
+      - shufflenet_v2
+      - squeezenet1_1
+      - vit
+      - wideresnet50
   languages:
   - Java
   supported_devices:
   - Samsung Galaxy S25
-  model_file_paths:
-  - src/main/assets/classifier.tflite
 - name: Image Classification with QIM SDK
   id: image_classification_qimsdk_mobilenet_py
   status: published
@@ -178,27 +194,29 @@ apps:
   app_type: imsdk
   runtime:
   - tflite
-  related_models:
-  - efficientnet_b0
-  - convnext_base
-  - convnext_tiny
-  - efficientnet_v2_s
-  - beit
-  - mnasnet05
-  - efficientnet_b4
-  - gpunet
-  - sequencer2d
-  - levit
-  - mobile_vit
   precisions:
   - float
   - w8a8
+  supported_models:
+    components:
+    - name: classifier
+      dst_path: models/classifier.tflite
+      aihm_model_ids:
+      - efficientnet_b0
+      - convnext_base
+      - convnext_tiny
+      - efficientnet_v2_s
+      - beit
+      - mnasnet05
+      - efficientnet_b4
+      - gpunet
+      - sequencer2d
+      - levit
+      - mobile_vit
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
-  model_file_paths:
-  - models/classifier.tflite
 - name: Image Classification Windows
   id: image_classification_windows_cpp
   status: published
@@ -210,34 +228,36 @@ apps:
   app_type: windows
   runtime:
   - onnx
-  related_models:
-  - convnext_tiny
-  - densenet121
-  - efficientnet_b0
-  - googlenet
-  - inception_v3
-  - mnasnet05
-  - mobilenet_v2
-  - mobilenet_v3_large
-  - mobilenet_v3_small
-  - regnet
-  - resnet101
-  - resnet18
-  - resnet50
-  - resnext101
-  - resnext50
-  - shufflenet_v2
-  - squeezenet1_1
-  - vit
-  - wideresnet50
   precisions:
   - float
+  supported_models:
+    components:
+    - name: classifier
+      dst_path: assets/models/classification.onnx
+      aihm_model_ids:
+      - convnext_tiny
+      - densenet121
+      - efficientnet_b0
+      - googlenet
+      - inception_v3
+      - mnasnet05
+      - mobilenet_v2
+      - mobilenet_v3_large
+      - mobilenet_v3_small
+      - regnet
+      - resnet101
+      - resnet18
+      - resnet50
+      - resnext101
+      - resnext50
+      - shufflenet_v2
+      - squeezenet1_1
+      - vit
+      - wideresnet50
   languages:
   - C++
   supported_devices:
   - Snapdragon X Elite CRD
-  model_file_paths:
-  - assets/models/classification.onnx
 - name: LiDAR Semantic Segmentation
   id: lidar_segmentation_ubuntu_py
   status: published
@@ -249,17 +269,19 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - salsanext
   precisions:
   - float
+  supported_models:
+    components:
+    - name: segmenter
+      dst_path: models/salsanext.tflite
+      aihm_model_ids:
+      - salsanext
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/salsanext.tflite
 - name: MediaPipe Hand Gesture Recognition
   id: mediapipe_hand_gesture_ubuntu_py
   status: published
@@ -271,19 +293,27 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - mediapipe_hand_gesture
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: palm_detector
+      dst_path: models/palm_detector.tflite
+      aihm_model_ids:
+      - mediapipe_hand_gesture:palm_detector
+    - name: hand_landmark_detector
+      dst_path: models/hand_landmark_detector.tflite
+      aihm_model_ids:
+      - mediapipe_hand_gesture:hand_landmark_detector
+    - name: gesture_classifier
+      dst_path: models/canned_gesture_classifier.tflite
+      aihm_model_ids:
+      - mediapipe_hand_gesture:canned_gesture_classifier
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/palm_detector.tflite
-  - models/hand_landmark_detector.tflite
-  - models/canned_gesture_classifier.tflite
 - name: 3D Object Detection
   id: object_detection_3d_ubuntu_py
   status: published
@@ -295,18 +325,23 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - deepbox
   precisions:
   - float
+  supported_models:
+    components:
+    - name: detector_2d
+      dst_path: models/yolo_2d_detection.tflite
+      aihm_model_ids:
+      - deepbox:yolo_2d_detection
+    - name: detector_3d
+      dst_path: models/vgg_3d_detection.tflite
+      aihm_model_ids:
+      - deepbox:vgg_3d_detection
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/yolo_2d_detection.tflite
-  - models/vgg_3d_detection.tflite
 - name: Object Detection Android
   id: object_detection_android
   status: published
@@ -318,23 +353,25 @@ apps:
   app_type: android
   runtime:
   - tflite
-  related_models:
-  - yolox
-  - yolov3
-  - yolov5
-  - yolov6
-  - yolov7
-  - yolov8_det
-  - yolov10_det
-  - yolov11_det
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: detector
+      dst_path: src/main/assets/detector.tflite
+      aihm_model_ids:
+      - yolox
+      - yolov3
+      - yolov5
+      - yolov6
+      - yolov7
+      - yolov8_det
+      - yolov10_det
+      - yolov11_det
   languages:
   - Java
   supported_devices:
   - Samsung Galaxy S25
-  model_file_paths:
-  - src/main/assets/detector.tflite
 - name: Object Detection with QIM SDK
   id: object_detection_qimsdk_yolo_py
   status: published
@@ -346,24 +383,26 @@ apps:
   app_type: imsdk
   runtime:
   - tflite
-  related_models:
-  - yolox
-  - yolov8_det
-  - yolo26_det
-  - yolov5
-  - yolov6
-  - yolov7
-  - yolov10_det
-  - yolov11_det
-  - yolor
   precisions:
   - float
+  supported_models:
+    components:
+    - name: detector
+      dst_path: models/detector.tflite
+      aihm_model_ids:
+      - yolox
+      - yolov8_det
+      - yolo26_det
+      - yolov5
+      - yolov6
+      - yolov7
+      - yolov10_det
+      - yolov11_det
+      - yolor
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
-  model_file_paths:
-  - models/detector.tflite
 - name: Object Detection Windows
   id: object_detection_windows_cpp
   status: published
@@ -375,24 +414,26 @@ apps:
   app_type: windows
   runtime:
   - onnx
-  related_models:
-  - yolox
-  - yolov10_det
-  - yolov11_det
-  - yolov3
-  - yolov5
-  - yolov6
-  - yolov7
-  - yolov8_det
   precisions:
   - float
+  supported_models:
+    components:
+    - name: detector
+      dst_path: assets/models/detection.onnx
+      aihm_model_ids:
+      - yolox
+      - yolov10_det
+      - yolov11_det
+      - yolov3
+      - yolov5
+      - yolov6
+      - yolov7
+      - yolov8_det
   languages:
   - C++
   supported_devices:
   - Snapdragon X Elite CRD
   - Snapdragon X2 Elite CRD
-  model_file_paths:
-  - assets/models/detection.onnx
 - name: Portrait Segmentation
   id: portrait_segmentation_ubuntu_py
   status: published
@@ -404,17 +445,19 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - sinet
   precisions:
   - float
+  supported_models:
+    components:
+    - name: segmenter
+      dst_path: models/sinet.tflite
+      aihm_model_ids:
+      - sinet
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/sinet.tflite
 - name: Posenet Pose Estimation
   id: posenet_ubuntu_py
   status: published
@@ -426,17 +469,19 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - posenet_mobilenet
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: pose_estimator
+      dst_path: models/posenet_mobilenet.tflite
+      aihm_model_ids:
+      - posenet_mobilenet
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/posenet_mobilenet.tflite
 - name: SAM3 Segmentation Windows
   id: sam3_segmentation_windows_py
   status: published
@@ -448,18 +493,23 @@ apps:
   app_type: windows
   runtime:
   - precompiled_qnn_onnx
-  related_models:
-  - sam3
   precisions:
   - float
+  supported_models:
+    components:
+    - name: vision_backbone
+      dst_path: models/vision_backbone.onnx
+      aihm_model_ids:
+      - sam3:vision_backbone
+    - name: head
+      dst_path: models/head.onnx
+      aihm_model_ids:
+      - sam3:head
   languages:
   - Python
   supported_devices:
   - Snapdragon X Elite CRD
   - Snapdragon X2 Elite CRD
-  model_file_paths:
-  - models/vision_backbone.onnx
-  - models/head.onnx
 - name: Semantic Segmentation Android
   id: semantic_segmentation_android
   status: published
@@ -471,20 +521,22 @@ apps:
   app_type: android
   runtime:
   - tflite
-  related_models:
-  - ffnet_40s
-  - ffnet_54s
-  - ffnet_78s
-  - ffnet_78s_lowres
-  - ffnet_122ns_lowres
   precisions:
   - float
+  supported_models:
+    components:
+    - name: segmenter
+      dst_path: src/main/assets/segmenter.tflite
+      aihm_model_ids:
+      - ffnet_40s
+      - ffnet_54s
+      - ffnet_78s
+      - ffnet_78s_lowres
+      - ffnet_122ns_lowres
   languages:
   - Java
   supported_devices:
   - Samsung Galaxy S25
-  model_file_paths:
-  - src/main/assets/segmenter.tflite
 - name: Semantic Segmentation Ubuntu
   id: semantic_segmentation_ubuntu_py
   status: published
@@ -496,19 +548,21 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - deeplab_xception
-  - deeplabv3_plus_mobilenet
-  - fcn_resnet50
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: segmenter
+      dst_path: models/deeplab_xception.tflite
+      aihm_model_ids:
+      - deeplab_xception
+      - deeplabv3_plus_mobilenet
+      - fcn_resnet50
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/deeplab_xception.tflite
 - name: Stable Diffusion Windows
   id: stable_diffusion_windows_py
   status: published
@@ -520,18 +574,26 @@ apps:
   app_type: windows
   runtime:
   - precompiled_qnn_onnx
-  related_models:
-  - stable_diffusion_v2_1
   precisions:
   - w8a16
+  supported_models:
+    components:
+    - name: text_encoder
+      dst_path: model/text_encoder.onnx
+      aihm_model_ids:
+      - stable_diffusion_v2_1:text_encoder
+    - name: unet
+      dst_path: model/unet.onnx
+      aihm_model_ids:
+      - stable_diffusion_v2_1:unet
+    - name: vae
+      dst_path: model/vae.onnx
+      aihm_model_ids:
+      - stable_diffusion_v2_1:vae
   languages:
   - Python
   supported_devices:
   - Snapdragon X Elite CRD
-  model_file_paths:
-  - model/text_encoder.onnx
-  - model/unet.onnx
-  - model/vae.onnx
 - name: Super Resolution Android
   id: super_resolution_android
   status: published
@@ -543,16 +605,18 @@ apps:
   app_type: android
   runtime:
   - tflite
-  related_models:
-  - xlsr
   precisions:
   - float
+  supported_models:
+    components:
+    - name: upscaler
+      dst_path: src/main/assets/superres.tflite
+      aihm_model_ids:
+      - xlsr
   languages:
   - Java
   supported_devices:
   - Samsung Galaxy S25
-  model_file_paths:
-  - src/main/assets/superres.tflite
 - name: Super Resolution Windows
   id: super_resolution_windows_cpp
   status: published
@@ -564,16 +628,18 @@ apps:
   app_type: windows
   runtime:
   - onnx
-  related_models:
-  - xlsr
   precisions:
   - float
+  supported_models:
+    components:
+    - name: upscaler
+      dst_path: assets/models/super_resolution.onnx
+      aihm_model_ids:
+      - xlsr
   languages:
   - C++
   supported_devices:
   - Snapdragon X Elite CRD
-  model_file_paths:
-  - assets/models/super_resolution.onnx
 - name: Video Classification
   id: video_classification_ubuntu_py
   status: published
@@ -585,18 +651,20 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - resnet_2plus1d
-  - resnet_3d
-  - resnet_mixed
   precisions:
   - float
+  supported_models:
+    components:
+    - name: classifier
+      dst_path: models/classifier.tflite
+      aihm_model_ids:
+      - resnet_2plus1d
+      - resnet_3d
+      - resnet_mixed
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
-  model_file_paths:
-  - models/classifier.tflite
 - name: Whisper Windows
   id: whisper_windows_py
   status: published
@@ -608,17 +676,22 @@ apps:
   app_type: windows
   runtime:
   - precompiled_qnn_onnx
-  related_models:
-  - whisper_base
   precisions:
   - float
+  supported_models:
+    components:
+    - name: encoder
+      dst_path: models/encoder.onnx
+      aihm_model_ids:
+      - whisper_base:encoder
+    - name: decoder
+      dst_path: models/decoder.onnx
+      aihm_model_ids:
+      - whisper_base:decoder
   languages:
   - Python
   supported_devices:
   - Snapdragon X Elite CRD
-  model_file_paths:
-  - models/encoder.onnx
-  - models/decoder.onnx
 - name: YamNet Audio Classification
   id: yamnet_ubuntu_py
   status: published
@@ -630,14 +703,16 @@ apps:
   app_type: ubuntu
   runtime:
   - tflite
-  related_models:
-  - yamnet
   precisions:
   - w8a8
+  supported_models:
+    components:
+    - name: audio_classifier
+      dst_path: models/yamnet.tflite
+      aihm_model_ids:
+      - yamnet
   languages:
   - Python
   supported_devices:
   - Arduino VENTUNO Q
   - Dragonwing IQ-9075 EVK
-  model_file_paths:
-  - models/yamnet.tflite

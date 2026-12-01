@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qai_hub_apps.configs.app_yaml import INFO_FILENAME, AppLanguage, AppType
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.conftest import make_app_info
 from qai_hub_apps.errors import InvalidArgumentError, QAIHubAppsError
 from qai_hub_apps.experimental.commands import build as build_mod
@@ -62,9 +62,9 @@ def test_prepare_app_path_switches_model(
     app_dir = sample_app_dir(registry.find_by_id("test_app"))
     switch_model = MagicMock(return_value=True)
     monkeypatch.setattr(App, "switch_model", switch_model)
-    model_asset = ModelAsset(model_id="m")
-    _, _, did_fetch = _prepare_app(None, app_dir, tmp_path, registry, model_asset)
-    switch_model.assert_called_once_with(app_dir.resolve(), model_asset)
+    model_request = ModelRequest(model_arg="m")
+    _, _, did_fetch = _prepare_app(None, app_dir, tmp_path, registry, model_request)
+    switch_model.assert_called_once_with(app_dir.resolve(), model_request)
     assert did_fetch is True
 
 
@@ -89,11 +89,11 @@ def test_prepare_app_id_reuse_switches_model(
     monkeypatch.setattr(build_mod, "run_fetch", MagicMock())
     switch_model = MagicMock(return_value=True)
     monkeypatch.setattr(App, "switch_model", switch_model)
-    model_asset = ModelAsset(model_id="m")
+    model_request = ModelRequest(model_arg="m")
     _, resolved, did_fetch = _prepare_app(
-        "test_app", None, tmp_path, registry, model_asset
+        "test_app", None, tmp_path, registry, model_request
     )
-    switch_model.assert_called_once_with(app_dir, model_asset)
+    switch_model.assert_called_once_with(app_dir, model_request)
     assert resolved == app_dir
     assert did_fetch is True
 
@@ -109,7 +109,7 @@ def test_prepare_app_id_fetches_when_absent(
         None,
         tmp_path,
         Registry.load(sample_registry_yaml),
-        ModelAsset(model_id="m"),
+        ModelRequest(model_arg="m"),
     )
     run_fetch.assert_called_once()
     assert app_dir == fetched
@@ -147,7 +147,7 @@ def test_prepare_app_overwrite_fetches_over_existing(
         None,
         tmp_path,
         registry,
-        ModelAsset(model_id="m"),
+        ModelRequest(model_arg="m"),
         overwrite=True,
     )
     run_fetch.assert_called_once()

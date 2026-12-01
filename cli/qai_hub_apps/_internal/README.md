@@ -60,27 +60,8 @@ python -m qai_hub_apps._internal.scripts.generate_app_scripts --scope test
 
 ## `info.yaml` schema constraints
 
-### `model_file_paths` — same parent directory required
+### `supported_models`
 
-All entries in `model_file_paths` must share the same parent directory (we want to remove this restriction; [tetracode#19248](https://github.com/qcom-ai-hub/tetracode/issues/19248)). For example, this is valid:
-
-```yaml
-model_file_paths:
-  - models/detector.tflite
-  - models/classifier.tflite
-```
-
-But this is **not** valid and will raise a `ValidationError` at load time:
-
-```yaml
-model_file_paths:
-  - models/detector.tflite
-  - assets/classifier.tflite  # different parent — rejected
-```
-The CLI fetch logic copies the entire model asset directory (including `metadata.json`,
-`LICENSE`, and any other bundled files) into a single destination directory derived from the common
-parent. Allowing paths with different parents would require splitting non-model files across multiple
-directories with no clear rule for where they land, leading to inconsistent app layouts.
-
-If an app genuinely needs model files in different directories, the recommended approach is to place
-them all in a shared subdirectory and have the app reference them from there.
+Apps declare their models only through `supported_models` (see CONTRIBUTING.md).
+Each component has its own destination path, so components may live in different
+directories. Apps with `disable_cli_model_fetch: true` leave every path empty.

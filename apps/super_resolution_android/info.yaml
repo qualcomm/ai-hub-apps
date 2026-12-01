@@ -3,8 +3,11 @@ id: super_resolution_android
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
 models: ['esrgan', 'quicksrnetlarge', 'quicksrnetmedium', 'quicksrnetsmall', 'real_esrgan_general_x4v3', 'real_esrgan_x4plus', 'sesr_m5', 'xlsr']
-model_file_paths:
-  - 'src/main/assets/superres.tflite'
+supported_models:
+  components:
+    - name: upscaler
+      dst_path: 'src/main/assets/superres.tflite'
+      aihm_model_ids: ['xlsr']
 runtime: tflite
 status: published
 domain: 'Computer Vision'
@@ -20,7 +23,6 @@ os:
   version: 14+
 languages: ['Java']
 use_case: 'Super Resolution'
-related_models: ['xlsr']
 supported_devices:
   - name: "Samsung Galaxy S25"
     status: "Tested"

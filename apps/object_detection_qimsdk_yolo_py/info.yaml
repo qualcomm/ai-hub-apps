@@ -11,8 +11,20 @@ precisions: [float]
 app_type: 'imsdk'
 static_img_filename: 'app_screen.png'
 app_repo_relative_path: 'object_detection_qimsdk_yolo_py'
-model_file_paths:
-  - 'models/detector.tflite'
+supported_models:
+  components:
+    - name: detector
+      dst_path: 'models/detector.tflite'
+      aihm_model_ids:
+        - 'yolox'
+        - 'yolov8_det'
+        - 'yolo26_det'
+        - 'yolov5'
+        - 'yolov6'
+        - 'yolov7'
+        - 'yolov10_det'
+        - 'yolov11_det'
+        - 'yolor'
 os:
   name: Ubuntu
   version: 24.04+
@@ -22,4 +34,3 @@ use_case: 'Object Detection'
 supported_devices:
   - name: "Arduino VENTUNO Q"
     status: "Tested"
-related_models: ['yolox', 'yolov8_det', 'yolo26_det', 'yolov5', 'yolov6', 'yolov7', 'yolov10_det', 'yolov11_det', 'yolor']

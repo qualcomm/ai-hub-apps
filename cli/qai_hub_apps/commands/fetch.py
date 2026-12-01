@@ -8,7 +8,7 @@ import logging
 import urllib.error
 from pathlib import Path
 
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelRequest
 from qai_hub_apps.errors import QAIHubAppsError
 from qai_hub_apps.registry import Registry
 
@@ -19,13 +19,13 @@ def run_fetch(
     app_id: str,
     output_dir: Path,
     registry: Registry,
-    model_asset: ModelAsset | None = None,
+    model_request: ModelRequest | None = None,
     overwrite: bool = False,
 ) -> Path:
     """Download and extract an app; return the extraction directory."""
     try:
         app_dest = registry.fetch_app(
-            app_id, output_dir, model_asset=model_asset, overwrite=overwrite
+            app_id, output_dir, model_request=model_request, overwrite=overwrite
         )
     except (urllib.error.HTTPError, urllib.error.URLError) as e:
         msg = (

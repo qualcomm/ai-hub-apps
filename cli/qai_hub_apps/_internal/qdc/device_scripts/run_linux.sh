@@ -94,7 +94,7 @@ source "$CLI_VENV/bin/activate"
 uv pip install --pre "<<CLI_SPEC>>"
 
 REGISTRY_PATH="<<REGISTRY_PATH>>"
-TEST_ARGS=(--app-path "$APP_DIR" --device "<<DEVICE_NAME>>" --model-id "<<MODEL_ID>>")
+TEST_ARGS=(--app-path "$APP_DIR" --device "<<DEVICE_NAME>>" --model-id "<<MODEL_SPEC>>")
 [ -n "$REGISTRY_PATH" ] && TEST_ARGS+=(--registry "$REGISTRY_PATH")
 [ "$USE_DOCKER" = "false" ] && TEST_ARGS+=(--no-docker)
 

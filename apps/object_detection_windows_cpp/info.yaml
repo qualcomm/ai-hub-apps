@@ -2,8 +2,19 @@ name: Object Detection Windows
 id: object_detection_windows_cpp
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
-model_file_paths:
-  - 'assets/models/detection.onnx'
+supported_models:
+  components:
+    - name: detector
+      dst_path: 'assets/models/detection.onnx'
+      aihm_model_ids:
+        - 'yolox'
+        - 'yolov10_det'
+        - 'yolov11_det'
+        - 'yolov3'
+        - 'yolov5'
+        - 'yolov6'
+        - 'yolov7'
+        - 'yolov8_det'
 runtime: onnx
 status: published
 domain: 'Computer Vision'
@@ -19,16 +30,6 @@ os:
   version: 11+
 languages: ['C++']
 use_case: Object Detection
-related_models: [
-      'yolox',
-      'yolov10_det',
-      'yolov11_det',
-      'yolov3',
-      'yolov5',
-      'yolov6',
-      'yolov7',
-      'yolov8_det',
-]
 supported_devices:
   - name: "Snapdragon X Elite CRD"
     status: "Tested"

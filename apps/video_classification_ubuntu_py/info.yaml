@@ -11,8 +11,11 @@ precisions: [float]
 app_type: 'ubuntu'
 static_img_filename: 'VideoClassification.png'
 app_repo_relative_path: 'video_classification_ubuntu_py'
-model_file_paths:
-  - 'models/classifier.tflite'
+supported_models:
+  components:
+    - name: classifier
+      dst_path: 'models/classifier.tflite'
+      aihm_model_ids: ['resnet_2plus1d', 'resnet_3d', 'resnet_mixed']
 os:
   name: Ubuntu
   version: 24.04+
@@ -22,4 +25,3 @@ use_case: 'Video Classification'
 supported_devices:
   - name: "Arduino VENTUNO Q"
     status: "Tested"
-related_models: ['resnet_2plus1d', 'resnet_3d', 'resnet_mixed']

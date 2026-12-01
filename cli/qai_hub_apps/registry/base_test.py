@@ -14,12 +14,13 @@ from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
 
 from qai_hub_apps.configs.app_yaml import AppLanguage, AppType, AppUrl
 from qai_hub_apps.configs.manifest import MANIFEST_FILENAME, Manifest, ModelProvenance
-from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_asset import ModelAsset, ModelRequest
 from qai_hub_apps.conftest import (
     TEST_DEVICE,
     TEST_DEVICE_2,
     make_app_info,
     make_model_asset,
+    single_model,
 )
 from qai_hub_apps.errors import (
     AppIncompatibleError,
@@ -70,18 +71,21 @@ def _make_export_dir(
 def _make_fake_download(
     *,
     model_files: list[str] | None = None,
+    supplementary_files: list[str] | None = None,
     extra_files: list[str] | None = None,
     model_id: str | None = "test_model",
     with_metadata: bool = True,
 ):
     """Build a fake `download` for model assets with customizable contents.
 
-    For model URLs, writes the given model files (and `extra_files`) plus a
-    metadata.json describing them. Set `with_metadata=False` to omit it, or
-    `model_id=None` to leave that field out of the metadata.
+    For model URLs, writes the given model and supplementary files plus a
+    metadata.json listing them; `extra_files` are written but left unlisted.
+    Set `with_metadata=False` to omit the metadata, or `model_id=None` to leave
+    that field out of it.
     """
-    model_files = ["model1.onnx", "model2.onnx"] if model_files is None else model_files
-    extra_files = ["LICENSE"] if extra_files is None else extra_files
+    model_files = ["model1.onnx"] if model_files is None else model_files
+    if supplementary_files is None:
+        supplementary_files = ["LICENSE"]
 
     def fake_download(
         url: str, path: Path, extract: bool = False, quiet: bool = False
@@ -91,7 +95,8 @@ def _make_fake_download(
             make_model_asset(
                 path,
                 model_files=model_files,
-                extra_files=extra_files,
+                supplementary_files=supplementary_files,
+                extra_files=extra_files or (),
                 model_id=model_id,
                 with_metadata=with_metadata,
             )
@@ -100,7 +105,7 @@ def _make_fake_download(
     return fake_download
 
 
-# Default fake download: two model files + LICENSE, with valid metadata.
+# Default fake download: one model file + LICENSE, with valid metadata.
 fake_download = _make_fake_download()
 
 
@@ -246,52 +251,18 @@ def test_fetch_prod_no_url_raises(monkeypatch, tmp_path):
         app.fetch(tmp_path)
 
 
-def test_fetch_model_not_in_related_models_raises(monkeypatch, tmp_path):
-    monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
-    monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
-
-    info = make_app_info(
-        url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["valid_model"],
-        model_file_paths=["models/model.onnx"],
-    )
-    app = App(info)
-    asset = ModelAsset(model_id="wrong_model", chipset=None)
-    with pytest.raises(AppIncompatibleError, match="wrong_model"):
-        app.fetch(tmp_path, model_asset=asset)
-
-
-def test_fetch_no_model_location_raises(monkeypatch, tmp_path):
-    monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
-    monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
-
-    info = make_app_info(
-        url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir=None,
-    )
-    app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
-    with pytest.raises(
-        AppIncompatibleError, match="model_file_paths or model_file_dir"
-    ):
-        app.fetch(tmp_path, model_asset=asset)
-
-
 def test_fetch_disable_cli_model_fetch_with_model_raises(monkeypatch, tmp_path):
     monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
     monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
         disable_cli_model_fetch=True,
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(AppIncompatibleError, match="downloads its model at runtime"):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_disable_cli_model_fetch_without_model_succeeds(monkeypatch, tmp_path):
@@ -300,7 +271,6 @@ def test_fetch_disable_cli_model_fetch_without_model_succeeds(monkeypatch, tmp_p
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
         disable_cli_model_fetch=True,
     )
     app = App(info)
@@ -308,31 +278,6 @@ def test_fetch_disable_cli_model_fetch_without_model_succeeds(monkeypatch, tmp_p
 
     assert result == tmp_path / "test_app"
     assert result.exists()
-
-
-def test_fetch_model_file_dir_success(monkeypatch, tmp_path):
-    monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
-    monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
-    monkeypatch.setattr(
-        "qai_hub_apps.registry.base.get_asset_url",
-        MagicMock(return_value="https://example.com/model.zip"),
-    )
-
-    info = make_app_info(
-        url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
-    )
-    app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
-    result = app.fetch(tmp_path, model_asset=asset)
-
-    assert result == tmp_path / "test_app"
-    assert (result / "models" / "model1.onnx").exists()
-    assert (result / "models" / "model2.onnx").exists()
-    assert (result / "models" / "LICENSE").exists()
-    assert (result / "models" / "metadata.json").exists()
 
 
 def test_fetch_model_asset_not_found_raises(monkeypatch, tmp_path):
@@ -345,13 +290,11 @@ def test_fetch_model_asset_not_found_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(ModelAssetNotFoundError):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_downloaded_metadata_missing_keys_raises(monkeypatch, tmp_path):
@@ -367,13 +310,11 @@ def test_fetch_downloaded_metadata_missing_keys_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(AppIncompatibleError, match="please file an issue"):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_downloaded_model_id_mismatch_raises(monkeypatch, tmp_path):
@@ -388,13 +329,11 @@ def test_fetch_downloaded_model_id_mismatch_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(AppIncompatibleError, match="reports model id 'other_model'"):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_unknown_model_asset_raises(monkeypatch, tmp_path):
@@ -407,13 +346,11 @@ def test_fetch_unknown_model_asset_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(ModelAssetNotFoundError):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_model_asset_success(monkeypatch, tmp_path):
@@ -426,25 +363,20 @@ def test_fetch_model_asset_success(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/renamed_model1.onnx", "models/renamed_model2.onnx"],
+        supported_models=single_model("test_model", path="models/renamed.onnx"),
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
-    result = app.fetch(tmp_path, model_asset=asset)
+    asset = ModelRequest(model_arg="test_model", kind="id")
+    result = app.fetch(tmp_path, model_request=asset)
 
     import json
 
     assert result == tmp_path / "test_app"
     assert result.exists()
-    assert (result / "models" / "renamed_model1.onnx").exists()
-    assert (result / "models" / "renamed_model2.onnx").exists()
+    assert (result / "models" / "renamed.onnx").exists()
     assert (result / "models" / "LICENSE").exists()
     metadata = json.loads((result / "models" / "metadata.json").read_text())
-    assert [f["filename"] for f in metadata["model_files"]] == [
-        "renamed_model1.onnx",
-        "renamed_model2.onnx",
-    ]
+    assert [f["filename"] for f in metadata["model_files"]] == ["renamed.onnx"]
 
 
 def test_fetch_unparseable_metadata_raises(monkeypatch, tmp_path):
@@ -460,13 +392,9 @@ def test_fetch_unparseable_metadata_raises(monkeypatch, tmp_path):
         "qai_hub_apps.registry.base.get_asset_url",
         MagicMock(return_value="https://example.com/model.zip"),
     )
-    info = make_app_info(
-        url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
-    )
+    info = make_app_info(url=AppUrl(source="https://example.com/app.zip"))
     with pytest.raises(AppIncompatibleError, match="Could not parse"):
-        App(info).fetch(tmp_path, model_asset=ModelAsset(model_id="test_model"))
+        App(info).fetch(tmp_path, model_request=ModelRequest(model_arg="test_model"))
 
 
 def test_fetch_model_failure_leaves_no_dest(monkeypatch, tmp_path):
@@ -488,13 +416,11 @@ def test_fetch_model_failure_leaves_no_dest(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(RuntimeError):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
     assert not (tmp_path / "test_app").exists()
 
@@ -509,61 +435,101 @@ def test_fetch_model_asset_not_found_leaves_no_dest(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(ModelAssetNotFoundError):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
     assert not (tmp_path / "test_app").exists()
 
 
-def test_fetch_model_file_paths_renames_using_metadata(monkeypatch, tmp_path):
-    """Files from metadata.json are placed at model_file_paths destinations (with rename)."""
-    monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
+def test_fetch_unlisted_asset_file_raises(monkeypatch, tmp_path):
+    """Every file in a model asset must be listed in its metadata.json."""
+    monkeypatch.setattr(
+        "qai_hub_apps.registry.base.download",
+        _make_fake_download(extra_files=["model1_onnx/model1.bin"]),
+    )
     monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.get_asset_url",
         MagicMock(return_value="https://example.com/model.zip"),
     )
+    app = App(make_app_info(url=AppUrl(source="https://example.com/app.zip")))
+    with pytest.raises(
+        AppIncompatibleError, match=r"not list: model1_onnx/model1\.bin"
+    ):
+        app.fetch(tmp_path, model_request=ModelRequest(model_arg="test_model"))
+    assert not (tmp_path / "test_app").exists()
 
-    info = make_app_info(
-        url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=[
-            "models/PalmDetector.tflite",
-            "models/HandLandmarkDetector.tflite",
-        ],
+
+def test_fetch_nested_asset_places_files_at_info_yaml_paths(monkeypatch, tmp_path):
+    """Assets nest each model file and its sidecars in a folder, as 0.67.0 does.
+
+    A file at the asset root goes next to every component.
+    """
+    monkeypatch.setattr(
+        "qai_hub_apps.registry.base.download",
+        _make_fake_download(
+            model_files=["encoder_onnx/encoder.onnx", "decoder_onnx/decoder.onnx"],
+            supplementary_files=[
+                "encoder_onnx/encoder.bin",
+                "decoder_onnx/decoder.bin",
+                "labels.txt",
+            ],
+        ),
     )
-    app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
-    result = app.fetch(tmp_path, model_asset=asset)
-
-    assert (result / "models" / "PalmDetector.tflite").exists()
-    assert (result / "models" / "HandLandmarkDetector.tflite").exists()
-
-
-def test_fetch_model_file_paths_count_mismatch_raises(monkeypatch, tmp_path):
-    """AppIncompatibleError when metadata.json count differs from model_file_paths count."""
-    one_file = _make_fake_download(model_files=["model.onnx"], extra_files=[])
-    monkeypatch.setattr("qai_hub_apps.registry.base.download", one_file)
     monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.get_asset_url",
         MagicMock(return_value="https://example.com/model.zip"),
     )
-
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/a.onnx", "models/b.onnx"],
+        supported_models={
+            "components": [
+                {
+                    "name": "enc",
+                    "dst_path": "models/a.onnx",
+                    "aihm_model_ids": ["test_model:encoder"],
+                },
+                {
+                    "name": "dec",
+                    "dst_path": "weights/b.onnx",
+                    "aihm_model_ids": ["test_model:decoder"],
+                },
+            ]
+        },
     )
-    app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
-    with pytest.raises(AppIncompatibleError, match="1 file\\(s\\) but 2 were expected"):
-        app.fetch(tmp_path, model_asset=asset)
+    app_dir = App(info).fetch(
+        tmp_path, model_request=ModelRequest(model_arg="test_model")
+    )
+
+    placed = sorted(
+        p.relative_to(app_dir).as_posix()
+        for p in app_dir.rglob("*")
+        if p.is_file() and p.name != MANIFEST_FILENAME
+    )
+    assert placed == [
+        "models/a.onnx",
+        "models/enc_metadata.json",
+        "models/encoder.bin",
+        "models/labels.txt",
+        "weights/b.onnx",
+        "weights/dec_metadata.json",
+        "weights/decoder.bin",
+        "weights/labels.txt",
+    ]
+    assert (app_dir / "weights" / "labels.txt").read_text() == "test_model:labels.txt"
+    assert (app_dir / "models" / "a.onnx").read_text() == (
+        "test_model:encoder_onnx/encoder.onnx"
+    )
+    metadata = json.loads((app_dir / "models" / "enc_metadata.json").read_text())
+    assert [f["filename"] for f in metadata["model_files"]] == ["a.onnx"]
+    assert [f["filename"] for f in metadata["supplementary_files"]] == [
+        "encoder.bin",
+        "labels.txt",
+    ]
 
 
 def test_fetch_model_missing_metadata_json_raises(monkeypatch, tmp_path):
@@ -578,13 +544,11 @@ def test_fetch_model_missing_metadata_json_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(AppIncompatibleError, match=r"is missing metadata\.json"):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_dest_exists_uses_next_free_path(monkeypatch, tmp_path):
@@ -703,13 +667,13 @@ def test_fetch_ambiguous_model_id_and_path_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
-    # Auto-resolved --model enters as a relative path equal to a supported model id.
+    # An auto-resolved --model that exists as a path and is a supported model id.
+    (tmp_path / "test_model").mkdir()
+    monkeypatch.chdir(tmp_path)
     with pytest.raises(InvalidArgumentError, match="--model-id or --model-path"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=Path("test_model")))
+        app.fetch(tmp_path / "out", model_request=ModelRequest(model_arg="test_model"))
 
 
 def test_fetch_local_export_dir_places_files(monkeypatch, tmp_path):
@@ -721,17 +685,17 @@ def test_fetch_local_export_dir_places_files(monkeypatch, tmp_path):
     monkeypatch.setattr("qai_hub_apps.registry.base.get_asset_url", no_call)
     monkeypatch.setattr("qai_hub_apps.registry.base.download", fake_download)
 
-    export = _make_export_dir(tmp_path, model_files=["model1.onnx", "model2.onnx"])
+    export = _make_export_dir(tmp_path, model_files=["model1.onnx"])
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/a.onnx", "models/b.onnx"],
+        supported_models=single_model("test_model", path="models/a.onnx"),
     )
     app = App(info)
-    result = app.fetch(tmp_path / "out", model_asset=ModelAsset(path=export))
+    result = app.fetch(
+        tmp_path / "out", model_request=ModelRequest(model_arg=str(export), kind="path")
+    )
 
     assert (result / "models" / "a.onnx").exists()
-    assert (result / "models" / "b.onnx").exists()
     # Source export is left untouched (copied).
     assert (export / "model1.onnx").exists()
 
@@ -743,13 +707,14 @@ def test_fetch_local_export_zip_places_files(monkeypatch, tmp_path):
     zip_path = _make_export_dir(tmp_path, model_files=["model1.onnx"], as_zip=True)
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
-    result = app.fetch(tmp_path / "out", model_asset=ModelAsset(path=zip_path))
+    result = app.fetch(
+        tmp_path / "out",
+        model_request=ModelRequest(model_arg=str(zip_path), kind="path"),
+    )
 
-    assert (result / "models" / "model1.onnx").exists()
+    assert (result / "models" / "model.onnx").exists()
     assert (result / "models" / "metadata.json").exists()
 
 
@@ -762,12 +727,13 @@ def test_fetch_local_export_unsupported_model_raises(monkeypatch, tmp_path):
     )
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
     with pytest.raises(AppIncompatibleError, match="other_model"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=export))
+        app.fetch(
+            tmp_path / "out",
+            model_request=ModelRequest(model_arg=str(export), kind="path"),
+        )
 
 
 def test_fetch_local_export_no_model_id_raises(monkeypatch, tmp_path):
@@ -777,12 +743,13 @@ def test_fetch_local_export_no_model_id_raises(monkeypatch, tmp_path):
     export = _make_export_dir(tmp_path, model_files=["model1.onnx"], model_id=None)
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
     with pytest.raises(AppIncompatibleError, match="model_id"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=export))
+        app.fetch(
+            tmp_path / "out",
+            model_request=ModelRequest(model_arg=str(export), kind="path"),
+        )
 
 
 def test_fetch_local_export_missing_metadata_raises(monkeypatch, tmp_path):
@@ -794,12 +761,13 @@ def test_fetch_local_export_missing_metadata_raises(monkeypatch, tmp_path):
     )
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
     with pytest.raises(AppIncompatibleError, match=r"metadata.json"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=export))
+        app.fetch(
+            tmp_path / "out",
+            model_request=ModelRequest(model_arg=str(export), kind="path"),
+        )
 
 
 def test_fetch_local_export_nonexistent_path_raises(monkeypatch, tmp_path):
@@ -808,13 +776,14 @@ def test_fetch_local_export_nonexistent_path_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
     missing = tmp_path / "does_not_exist"
     with pytest.raises(AppIncompatibleError, match=r"directory or a .zip"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=missing))
+        app.fetch(
+            tmp_path / "out",
+            model_request=ModelRequest(model_arg=str(missing), kind="path"),
+        )
 
 
 def test_fetch_local_export_plain_file_raises(monkeypatch, tmp_path):
@@ -825,12 +794,13 @@ def test_fetch_local_export_plain_file_raises(monkeypatch, tmp_path):
     plain.touch()
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
     with pytest.raises(AppIncompatibleError, match=r"directory or a .zip"):
-        app.fetch(tmp_path / "out", model_asset=ModelAsset(path=plain))
+        app.fetch(
+            tmp_path / "out",
+            model_request=ModelRequest(model_arg=str(plain), kind="path"),
+        )
 
 
 def test_fetch_model_sharing_restricted_hint(monkeypatch, tmp_path):
@@ -845,13 +815,11 @@ def test_fetch_model_sharing_restricted_hint(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset=None)
+    asset = ModelRequest(model_arg="test_model", kind="id")
     with pytest.raises(ModelAssetNotFoundError, match="--model <exported_model_path>"):
-        app.fetch(tmp_path / "out", model_asset=asset)
+        app.fetch(tmp_path / "out", model_request=asset)
 
 
 def test_fetch_app_unsupported_platform_warns(monkeypatch, tmp_path, caplog):
@@ -902,14 +870,12 @@ def test_fetch_unsupported_chipset_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
         supported_devices=[TEST_DEVICE],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset="chip-2")
+    asset = ModelRequest(model_arg="test_model", kind="id", chipset="chip-2")
     with pytest.raises(AppIncompatibleError, match="Chipset 'chip-2' is not supported"):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 def test_fetch_supported_chipset_succeeds(monkeypatch, tmp_path):
@@ -926,13 +892,11 @@ def test_fetch_supported_chipset_succeeds(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_dir="models",
         supported_devices=[TEST_DEVICE],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", chipset="chip-1")
-    result = app.fetch(tmp_path, model_asset=asset)
+    asset = ModelRequest(model_arg="test_model", kind="id", chipset="chip-1")
+    result = app.fetch(tmp_path, model_request=asset)
     assert result == tmp_path / "test_app"
 
 
@@ -946,16 +910,16 @@ def test_fetch_unsupported_device_raises(monkeypatch, tmp_path):
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=["models/model.onnx"],
         supported_devices=[TEST_DEVICE],
     )
     app = App(info)
-    asset = ModelAsset(model_id="test_model", device="Dragonwing IQ-9075 EVK")
+    asset = ModelRequest(
+        model_arg="test_model", kind="id", device="Dragonwing IQ-9075 EVK"
+    )
     with pytest.raises(
         AppIncompatibleError, match="Device 'Dragonwing IQ-9075 EVK' is not supported"
     ):
-        app.fetch(tmp_path, model_asset=asset)
+        app.fetch(tmp_path, model_request=asset)
 
 
 @pytest.fixture
@@ -974,18 +938,20 @@ def test_bundles_matches_recorded_request(monkeypatch, tmp_path):
     )
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
     )
-    asset = ModelAsset(model_id="test_model")
+    asset = ModelRequest(model_arg="test_model", kind="id")
     app = App(info)
-    app_dir = app.fetch(tmp_path / "out", model_asset=asset)
+    app_dir = app.fetch(tmp_path / "out", model_request=asset)
 
     assert app.bundles(app_dir, asset) is True
-    assert app.bundles(app_dir, ModelAsset(model_id="other")) is False
+    assert app.bundles(app_dir, ModelRequest(model_arg="other", kind="id")) is False
     # onnx is not AOT-compiled, so the target does not select the asset.
-    assert app.bundles(app_dir, ModelAsset(model_id="test_model", device="X")) is True
+    assert (
+        app.bundles(
+            app_dir, ModelRequest(model_arg="test_model", kind="id", device="X")
+        )
+        is True
+    )
     # Nothing recorded at all does not count as bundling the requested model.
     assert app.bundles(tmp_path / "missing", asset) is False
 
@@ -999,55 +965,64 @@ def test_bundles_compares_resolved_chipset_for_aot_runtime(monkeypatch, tmp_path
     app_dir = tmp_path / "test_app"
     app_dir.mkdir()
     Manifest(
-        model=ModelProvenance(
-            model_id="test_model",
-            requested=ModelAsset(model_id="test_model", chipset="chip-of-Device A"),
-        )
+        models=[
+            ModelProvenance(
+                model_id="test_model",
+                component="model",
+                requested=ModelAsset(model_id="test_model", chipset="chip-of-Device A"),
+            )
+        ]
     ).write(app_dir)
 
-    same = ModelAsset(model_id="test_model", device="Device A")
+    same = ModelRequest(model_arg="test_model", kind="id", device="Device A")
     assert app.bundles(app_dir, same) is True
-    other = ModelAsset(model_id="test_model", device="Device B")
+    other = ModelRequest(model_arg="test_model", kind="id", device="Device B")
     assert app.bundles(app_dir, other) is False
     # Neither side names a target, so there is nothing to disagree about.
     Manifest(
-        model=ModelProvenance(
-            model_id="test_model", requested=ModelAsset(model_id="test_model")
-        )
+        models=[
+            ModelProvenance(
+                model_id="test_model",
+                component="model",
+                requested=ModelAsset(model_id="test_model"),
+            )
+        ]
     ).write(app_dir)
-    assert app.bundles(app_dir, ModelAsset(model_id="test_model")) is True
+    assert app.bundles(app_dir, ModelRequest(model_arg="test_model", kind="id")) is True
 
 
 def test_switch_model_noop_when_app_absent(tmp_path):
-    app = App(make_app_info(related_models=["test_model"]))
-    assert app.switch_model(tmp_path / "missing", ModelAsset(model_id="m")) is False
+    app = App(make_app_info())
+    assert (
+        app.switch_model(tmp_path / "missing", ModelRequest(model_arg="m", kind="id"))
+        is False
+    )
 
 
 def test_switch_model_noop_when_already_bundled(monkeypatch, tmp_path):
-    app = App(make_app_info(related_models=["test_model"]))
+    app = App(make_app_info())
     app_dir = tmp_path / "test_app"
     app_dir.mkdir()
     monkeypatch.setattr(App, "bundles", MagicMock(return_value=True))
-    assert app.switch_model(app_dir, ModelAsset(model_id="test_model")) is False
+    assert (
+        app.switch_model(app_dir, ModelRequest(model_arg="test_model", kind="id"))
+        is False
+    )
 
 
 def test_switch_model_declined_raises(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.confirm", MagicMock(return_value=False)
     )
-    info = make_app_info(
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
-    )
+    info = make_app_info()
     app_dir = tmp_path / "test_app"
     app_dir.mkdir()
     Manifest(
-        model=ModelProvenance(model_id="old_model", files=["models/old.onnx"])
+        models=[ModelProvenance(model_id="old_model", files=["models/old.onnx"])]
     ).write(app_dir)
 
     with pytest.raises(InvalidArgumentError, match=r"declined.*\(old_model\)"):
-        App(info).switch_model(app_dir, ModelAsset(model_id="test_model"))
+        App(info).switch_model(app_dir, ModelRequest(model_arg="test_model", kind="id"))
 
 
 def test_switch_model_replaces_bundled_model(monkeypatch, tmp_path, confirm_switch):
@@ -1057,20 +1032,19 @@ def test_switch_model_replaces_bundled_model(monkeypatch, tmp_path, confirm_swit
         MagicMock(return_value="https://example.com/model.zip"),
     )
 
-    info = make_app_info(
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
-    )
+    info = make_app_info()
     app = App(info)
     app_dir = tmp_path / "test_app"
     (app_dir / "models").mkdir(parents=True)
     (app_dir / "models" / "stale.onnx").touch()
 
-    assert app.switch_model(app_dir, ModelAsset(model_id="test_model")) is True
+    assert (
+        app.switch_model(app_dir, ModelRequest(model_arg="test_model", kind="id"))
+        is True
+    )
 
     confirm_switch.assert_called_once()
-    assert (app_dir / "models" / "model1.onnx").exists()
+    assert (app_dir / "models" / "model.onnx").exists()
     assert (app_dir / "models" / "metadata.json").exists()
     # Unrecorded files predate the manifest, so they are left alone.
     assert (app_dir / "models" / "stale.onnx").exists()
@@ -1079,7 +1053,7 @@ def test_switch_model_replaces_bundled_model(monkeypatch, tmp_path, confirm_swit
 def test_switch_model_removes_previous_model_files(
     monkeypatch, tmp_path, confirm_switch
 ):
-    """Files placed by an earlier model - listed or not - do not survive a switch."""
+    """Files placed by an earlier model do not survive a switch."""
     monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.get_asset_url",
@@ -1087,16 +1061,21 @@ def test_switch_model_removes_previous_model_files(
     )
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.download",
-        _make_fake_download(model_files=["a.onnx"], extra_files=["a.onnx.data"]),
+        _make_fake_download(
+            model_files=["a.onnx"], supplementary_files=["a.onnx.data"]
+        ),
     )
 
     info = make_app_info(
         url=AppUrl(source="https://example.com/app.zip"),
-        related_models=["test_model", "other_model"],
-        model_file_paths=["models/m.onnx"],
+        supported_models=single_model(
+            "test_model", "other_model", path="models/m.onnx"
+        ),
     )
     app = App(info)
-    app_dir = app.fetch(tmp_path / "out", model_asset=ModelAsset(model_id="test_model"))
+    app_dir = app.fetch(
+        tmp_path / "out", model_request=ModelRequest(model_arg="test_model", kind="id")
+    )
     assert (app_dir / "models" / "a.onnx.data").exists()
     app_file = app_dir / "models" / "app_owned.txt"
     app_file.touch()
@@ -1104,15 +1083,17 @@ def test_switch_model_removes_previous_model_files(
     monkeypatch.setattr(
         "qai_hub_apps.registry.base.download",
         _make_fake_download(
-            model_files=["b.onnx"], extra_files=["b.onnx.data"], model_id="other_model"
+            model_files=["b.onnx"],
+            supplementary_files=["b.onnx.data"],
+            model_id="other_model",
         ),
     )
     # A different model, so the switch is not a no-op.
-    app.switch_model(app_dir, ModelAsset(model_id="other_model"))
+    app.switch_model(app_dir, ModelRequest(model_arg="other_model", kind="id"))
 
     assert (app_dir / "models" / "m.onnx").exists()
     assert (app_dir / "models" / "b.onnx.data").exists()
-    # The previous model's unlisted sidecar is gone; app-owned files are kept.
+    # The previous model's sidecar is gone; app-owned files are kept.
     assert not (app_dir / "models" / "a.onnx.data").exists()
     assert app_file.exists()
 
@@ -1127,22 +1108,18 @@ def test_switch_model_removes_previous_model_directory(
         MagicMock(return_value="https://example.com/model.zip"),
     )
 
-    info = make_app_info(
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
-    )
+    info = make_app_info()
     app = App(info)
     app_dir = tmp_path / "test_app"
-    (app_dir / "models" / "model1.onnx").mkdir(parents=True)
-    (app_dir / "models" / "model1.onnx" / "weights.bin").touch()
+    (app_dir / "models" / "model.onnx").mkdir(parents=True)
+    (app_dir / "models" / "model.onnx" / "weights.bin").touch()
     Manifest(
-        model=ModelProvenance(model_id="test_model", files=["models/model1.onnx"])
+        models=[ModelProvenance(model_id="test_model", files=["models/model.onnx"])]
     ).write(app_dir)
 
-    app.switch_model(app_dir, ModelAsset(model_id="test_model"))
+    app.switch_model(app_dir, ModelRequest(model_arg="test_model", kind="id"))
 
-    assert (app_dir / "models" / "model1.onnx").is_file()
+    assert (app_dir / "models" / "model.onnx").is_file()
 
 
 def test_switch_model_ignores_unreadable_manifest(
@@ -1155,24 +1132,19 @@ def test_switch_model_ignores_unreadable_manifest(
         MagicMock(return_value="https://example.com/model.zip"),
     )
 
-    info = make_app_info(
-        related_models=["test_model"],
-        model_file_paths=[],
-        model_file_dir="models",
-    )
+    info = make_app_info()
     app = App(info)
     app_dir = tmp_path / "test_app"
     (app_dir / "models").mkdir(parents=True)
     (app_dir / MANIFEST_FILENAME).write_text("{not json")
 
-    app.switch_model(app_dir, ModelAsset(model_id="test_model"))
+    app.switch_model(app_dir, ModelRequest(model_arg="test_model", kind="id"))
 
     manifest = json.loads((app_dir / MANIFEST_FILENAME).read_text())
-    assert sorted(manifest["model"]["files"]) == [
+    assert sorted(manifest["models"][0]["files"]) == [
         "models/LICENSE",
         "models/metadata.json",
-        "models/model1.onnx",
-        "models/model2.onnx",
+        "models/model.onnx",
     ]
 
 
@@ -1192,3 +1164,308 @@ def test_filter_preserves_registry_order(sample_registry_yaml, tmp_path):
     two_apps.write_text(text + text.split("apps:\n")[1].replace("test_app", "z_app"))
     registry = Registry.load(two_apps)
     assert [app.id for app in registry.filter(AppFilter())] == ["test_app", "z_app"]
+
+
+# --- supported_models (component-level) -------------------------------------
+
+_MP = "test_pipeline"
+# Each component in its own folder with a weights sidecar, as ONNX exports ship.
+_MP_COMPONENTS = (
+    "palm_detector",
+    "hand_landmark_detector",
+    "canned_gesture_classifier",
+)
+
+
+def _pipeline_metadata() -> dict:
+    """Metadata of a three-component ONNX-style asset."""
+    return _asset_metadata(
+        _MP,
+        [f"{c}_onnx/{c}.onnx" for c in _MP_COMPONENTS],
+        supplementary_files=[
+            {"filename": f"{c}_onnx/{c}.data", "description": ""}
+            for c in _MP_COMPONENTS
+        ],
+    )
+
+
+def _write_asset(path: Path, metadata: dict) -> Path:
+    """Write an extracted model asset: every file *metadata* lists, plus metadata.json."""
+    path.mkdir(parents=True, exist_ok=True)
+    files = [*metadata["model_files"], *metadata.get("supplementary_files", [])]
+    for entry in files:
+        target = path / entry["filename"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f"{metadata['model_id']}:{entry['filename']}")
+    (path / "metadata.json").write_text(json.dumps(metadata))
+    return path
+
+
+def _asset_metadata(model_id: str, model_files: list[str], **extra) -> dict:
+    return {
+        "model_id": model_id,
+        "model_files": [{"filename": f} for f in model_files],
+        **extra,
+    }
+
+
+@pytest.fixture
+def multi_download(monkeypatch) -> dict[str, dict]:
+    """Fake model downloads, keyed by model id; returns the editable asset table."""
+    assets: dict[str, dict] = {
+        _MP: _pipeline_metadata(),
+        "other": _asset_metadata(
+            "other",
+            ["palm_detector.onnx", "classifier.onnx"],
+            supplementary_files=[{"filename": "labels.txt", "description": ""}],
+        ),
+        "single": _asset_metadata(
+            "single",
+            ["single.onnx"],
+            supplementary_files=[{"filename": "labels.txt", "description": ""}],
+        ),
+    }
+    calls: list[str] = []
+
+    def get_asset_url(*, model: str, **kwargs) -> str:
+        return f"https://example.com/model/{model}.zip"
+
+    def download(url: str, path: Path, extract: bool = False, quiet: bool = False):
+        if "/model/" not in url:
+            path.mkdir(parents=True, exist_ok=True)
+            return path
+        model_id = url.rsplit("/", 1)[-1].removesuffix(".zip")
+        calls.append(model_id)
+        return _write_asset(path, assets[model_id])
+
+    monkeypatch.setattr("qai_hub_apps.registry.base.get_asset_url", get_asset_url)
+    monkeypatch.setattr("qai_hub_apps.registry.base.download", download)
+    monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
+    assets["_calls"] = calls  # type: ignore[assignment]
+    return assets
+
+
+def _gesture_app(**models: list[str]) -> App:
+    """An app with detector + classifier components."""
+    accepted = {
+        "detector": [f"{_MP}:palm_detector", "other:palm_detector"],
+        "classifier": [f"{_MP}:canned_gesture_classifier", "other:classifier"],
+        **models,
+    }
+    return App(
+        make_app_info(
+            url=AppUrl(source="https://example.com/app.zip"),
+            supported_models={
+                "components": [
+                    {"name": n, "dst_path": f"models/{n}.onnx", "aihm_model_ids": ids}
+                    for n, ids in accepted.items()
+                ],
+            },
+        )
+    )
+
+
+def test_fetch_ambiguous_component_needs_key(multi_download, tmp_path):
+    app = _gesture_app(classifier=["other:palm_detector", "other:classifier"])
+    with pytest.raises(InvalidArgumentError, match="classifier:other:classifier"):
+        app.fetch(tmp_path, ModelRequest(model_arg="detector:other,classifier:other"))
+
+    request = ModelRequest(model_arg="detector:other,classifier:other:classifier")
+    app_dir = app.fetch(tmp_path, request, overwrite=True)
+    assert (app_dir / "models" / "classifier.onnx").read_text() == (
+        "other:classifier.onnx"
+    )
+
+
+def test_fetch_component_given_twice_raises(multi_download, tmp_path):
+    with pytest.raises(InvalidArgumentError, match="more than once"):
+        _gesture_app().fetch(
+            tmp_path, ModelRequest(model_arg="detector:other,detector:other")
+        )
+
+
+def test_fetch_listed_component_missing_from_asset_raises(multi_download, tmp_path):
+    app = _gesture_app(classifier=["other:gone"])
+    with pytest.raises(AppIncompatibleError, match="has no component 'gone'"):
+        app.fetch(tmp_path, ModelRequest(model_arg="other"))
+
+
+def test_fetch_bare_reference_to_multi_component_asset_raises(multi_download, tmp_path):
+    app = _gesture_app(classifier=["other"])
+    with pytest.raises(AppIncompatibleError, match="has several components"):
+        app.fetch(tmp_path, ModelRequest(model_arg="detector:other,classifier:other"))
+
+
+def test_fetch_colliding_supplementary_files_raise(multi_download, tmp_path):
+    multi_download["single"]["model_files"] = [{"filename": "classifier.onnx"}]
+    app = _gesture_app(classifier=["single"])
+    request = ModelRequest(model_arg="detector:other,classifier:single")
+    with pytest.raises(AppIncompatibleError, match=r"labels\.txt"):
+        app.fetch(tmp_path, request)
+    assert not (tmp_path / "test_app").exists()
+
+
+def test_fetch_colliding_metadata_raises(multi_download, tmp_path):
+    app = App(
+        make_app_info(
+            url=AppUrl(source="https://example.com/app.zip"),
+            supported_models={
+                "components": [
+                    {
+                        "name": "a",
+                        "dst_path": "models/a.onnx",
+                        "aihm_model_ids": ["other:palm_detector"],
+                    },
+                    {
+                        "name": "a_x",
+                        "dst_path": "models/x.onnx",
+                        "aihm_model_ids": ["other:classifier"],
+                    },
+                ]
+            },
+        )
+    )
+    # "a_x_metadata.json" cannot collide with "a_metadata.json"; force a clash
+    # through a supplementary file named like a component's metadata.
+    multi_download["other"]["supplementary_files"] = [
+        {"filename": "a_x_metadata.json", "description": ""}
+    ]
+    with pytest.raises(AppIncompatibleError, match="metadata would overwrite"):
+        app.fetch(tmp_path, ModelRequest(model_arg="other"))
+
+
+def test_fetch_duplicate_component_keys_in_asset_raise(multi_download, tmp_path):
+    multi_download["other"]["model_files"] = [
+        {"filename": "a/palm_detector.onnx"},
+        {"filename": "b/palm_detector.onnx"},
+    ]
+    with pytest.raises(AppIncompatibleError, match="more than one file"):
+        _gesture_app().fetch(
+            tmp_path, ModelRequest(model_arg=f"detector:other,classifier:{_MP}")
+        )
+
+
+def test_fetch_local_path_with_unsupported_model_raises(multi_download, tmp_path):
+    export = _write_asset(
+        tmp_path / "export", _asset_metadata("single", ["single.onnx"])
+    )
+    app = _gesture_app(classifier=["other:classifier", "single"])
+    with pytest.raises(AppIncompatibleError, match="for component 'detector'"):
+        app.fetch(
+            tmp_path / "out",
+            ModelRequest(model_arg=f"detector:{export},classifier:other"),
+        )
+
+
+def test_resolve_windows_path_is_not_a_component(multi_download, tmp_path):
+    app = _gesture_app()
+    (sel,) = App(make_app_info()).resolve_model_request(
+        ModelRequest(model_arg="C:\\exports\\model", kind="path")
+    )
+    assert sel.component == "model"
+    assert sel.asset.path is not None
+    assert sel.asset.path.name.endswith("C:\\exports\\model")
+    with pytest.raises(InvalidArgumentError, match="does not name a component"):
+        app.resolve_model_request(
+            ModelRequest(model_arg="C:\\a,detector:other", kind="path")
+        )
+
+
+def test_resolve_auto_local_path_ignores_target(tmp_path, caplog, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "export").mkdir()
+    app = App(make_app_info())
+    (sel,) = app.resolve_model_request(
+        ModelRequest(model_arg="export", chipset="chip-1")
+    )
+    assert sel.asset.path == Path("export")
+    assert "--chipset is ignored" in caplog.text
+
+
+def test_bundles_per_component(multi_download, tmp_path):
+    app = _gesture_app()
+    app_dir = app.fetch(
+        tmp_path, ModelRequest(model_arg=f"detector:other,classifier:{_MP}")
+    )
+
+    assert app.bundles(
+        app_dir, ModelRequest(model_arg=f"detector:other,classifier:{_MP}")
+    )
+    explicit = (
+        f"detector:other:palm_detector,classifier:{_MP}:canned_gesture_classifier"
+    )
+    assert app.bundles(app_dir, ModelRequest(model_arg=explicit))
+    assert not app.bundles(app_dir, ModelRequest(model_arg=_MP))
+    # Unresolvable requests are never bundled.
+    assert not app.bundles(app_dir, ModelRequest(model_arg="detector:other"))
+
+
+def test_bundles_false_when_components_change(multi_download, tmp_path):
+    app = _gesture_app()
+    app_dir = app.fetch(tmp_path, ModelRequest(model_arg=_MP))
+    manifest = Manifest.load(app_dir)
+
+    manifest.models = manifest.models[:1]
+    manifest.write(app_dir)
+    assert not app.bundles(app_dir, ModelRequest(model_arg=_MP))
+
+    manifest = Manifest(
+        models=[
+            ModelProvenance(model_id=_MP, component="detector"),
+            ModelProvenance(model_id=_MP, component="classifier"),
+        ]
+    )
+    manifest.write(app_dir)
+    assert not app.bundles(app_dir, ModelRequest(model_arg=_MP))
+
+
+def test_bundles_false_when_recorded_key_differs(tmp_path):
+    app = _gesture_app(classifier=["other:palm_detector", "other:classifier"])
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    Manifest(
+        models=[
+            ModelProvenance(
+                model_id="other",
+                component=c,
+                component_key="palm_detector",
+                requested=ModelAsset(model_id="other"),
+            )
+            for c in ("detector", "classifier")
+        ]
+    ).write(app_dir)
+    request = ModelRequest(model_arg="detector:other,classifier:other:classifier")
+    assert not app.bundles(app_dir, request)
+    request = ModelRequest(model_arg="detector:other,classifier:other:palm_detector")
+    assert app.bundles(app_dir, request)
+
+
+def test_default_model_request():
+    assert _gesture_app().default_model_request(device="D") == ModelRequest(
+        model_arg=f"detector:{_MP}:palm_detector,classifier:{_MP}:canned_gesture_classifier",
+        kind="id",
+        device="D",
+    )
+    single = App(make_app_info(models=["m", "n"]))
+    assert single.default_model_request() == ModelRequest(
+        model_arg="model:m", kind="id"
+    )
+    nofetch = App(make_app_info(models=["m"], disable_cli_model_fetch=True))
+    assert nofetch.default_model_request() is None
+
+
+def test_supported_models_table_grid():
+    table = str(_gesture_app().supported_models_table())
+    assert "| Model         | detector      | classifier " in table
+    assert "| other         | palm_detector | classifier " in table
+    single = str(App(make_app_info(models=["m1", "m2:k"])).supported_models_table())
+    assert "Model" not in single.replace("Supported Models", "")
+    assert "| m1, m2:k " in single
+
+
+def test_supported_models_table_marks_single_component_models():
+    app = _gesture_app(detector=["yolo"], classifier=["resnet", "other:classifier"])
+    table = str(app.supported_models_table())
+    assert "| yolo   | ✓        |            |" in table
+    assert "| resnet |          | ✓          |" in table
+    assert "| other  |          | classifier |" in table

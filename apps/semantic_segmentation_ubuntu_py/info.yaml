@@ -11,8 +11,11 @@ precisions: [w8a8]
 app_type: 'ubuntu'
 static_img_filename: 'DeepLabXception.png'
 app_repo_relative_path: 'semantic_segmentation_ubuntu_py'
-model_file_paths:
-  - 'models/deeplab_xception.tflite'
+supported_models:
+  components:
+    - name: segmenter
+      dst_path: 'models/deeplab_xception.tflite'
+      aihm_model_ids: ['deeplab_xception', 'deeplabv3_plus_mobilenet', 'fcn_resnet50']
 os:
   name: Ubuntu
   version: 24.04+
@@ -24,4 +27,3 @@ supported_devices:
     status: "Tested"
   - name: "Dragonwing IQ-9075 EVK"
     status: "Not Tested"
-related_models: ['deeplab_xception', 'deeplabv3_plus_mobilenet', 'fcn_resnet50']

@@ -11,8 +11,22 @@ precisions: [float, w8a8]
 app_type: imsdk
 static_img_filename: app_screen.png
 app_repo_relative_path: image_classification_qimsdk_mobilenet_py
-model_file_paths:
-  - models/classifier.tflite
+supported_models:
+  components:
+    - name: classifier
+      dst_path: 'models/classifier.tflite'
+      aihm_model_ids:
+        - 'efficientnet_b0'
+        - 'convnext_base'
+        - 'convnext_tiny'
+        - 'efficientnet_v2_s'
+        - 'beit'
+        - 'mnasnet05'
+        - 'efficientnet_b4'
+        - 'gpunet'
+        - 'sequencer2d'
+        - 'levit'
+        - 'mobile_vit'
 os:
   name: Ubuntu
   version: 24.04+
@@ -22,4 +36,3 @@ use_case: Image Classification
 supported_devices:
   - name: Arduino VENTUNO Q
     status: Tested
-related_models: [efficientnet_b0, convnext_base, convnext_tiny, efficientnet_v2_s, beit, mnasnet05, efficientnet_b4, gpunet, sequencer2d, levit, mobile_vit]

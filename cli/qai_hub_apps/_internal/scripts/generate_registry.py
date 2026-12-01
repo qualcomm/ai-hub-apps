@@ -95,7 +95,7 @@ def _to_cli_info(info: AppInfoInternal, **updates: object) -> AppInfo:
 # Bump this when a schema change requires a newer CLI to parse the registry correctly.
 # The check is exclusive (cli > min_cli_version), so set this to the last version
 # that does NOT support the new schema.
-MIN_CLI_VERSION = "0.30.1"
+MIN_CLI_VERSION = "0.41.0"
 
 
 def read_cli_version() -> str:
@@ -106,7 +106,7 @@ def read_cli_version() -> str:
 
 class GenerateRegistryParser(Tap):
     output_dir: Path  # Directory where registry.yaml will be written
-    schema_version: str = "1.2"  # Schema version to embed in the registry
+    schema_version: str = "1.3"  # Schema version to embed in the registry
     min_cli_version: str = MIN_CLI_VERSION
     ref: str = "main"  # Git ref (branch or tag) used to construct GitHub URLs
 
@@ -158,7 +158,7 @@ def generate_registry(
     repo_base: str,
     ref: str,
     cli_version: str,
-    schema_version: str = "1.2",
+    schema_version: str = "1.3",
     min_cli_version: str = "0.0.1",
     build_and_upload: bool = False,
     scope: RegistryScope = RegistryScope.PRODUCTION,

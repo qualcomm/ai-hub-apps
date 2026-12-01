@@ -99,7 +99,7 @@ jobs:
           qai_hub_apps/_internal \
           -m bundler_unit
 
-    - name: Run Related Models Verification
+    - name: Run Supported Models Verification
       run: |
         source ${{ env.VENV_PATH }}/bin/activate
         cd cli && pytest \
@@ -108,4 +108,4 @@ jobs:
           --strict-markers \
           --color=yes \
           qai_hub_apps/_internal \
-          -m verify_related_models
+          -m verify_supported_models

@@ -130,9 +130,7 @@ class AppFilter:
         # Model ids are long and versioned (llama_v3_2_3b_instruct), so '--model
         # llama' has to work; every other dimension is a curated vocabulary.
         if self.models and not any(
-            needle in _norm(model)
-            for needle in self.models
-            for model in app.related_models
+            needle in _norm(model) for needle in self.models for model in app.model_ids
         ):
             return False
         # An app that declares no devices is unrestricted rather than matching

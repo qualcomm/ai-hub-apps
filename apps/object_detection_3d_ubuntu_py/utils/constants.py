@@ -8,6 +8,10 @@
 MODELS_DIR = "models"
 LABELS_FILE = "labels.txt"
 
+# App components, as named in info.yaml's supported_models.
+DETECTOR_COMPONENT = "detector_2d"
+BOX3D_COMPONENT = "detector_3d"
+
 # Output tensor names that identify each component of the model bundle. Used
 # instead of file names so a renamed asset still resolves.
 DETECTOR_OUTPUTS = ("boxes", "scores", "class_idx")
