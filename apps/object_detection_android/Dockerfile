@@ -9,5 +9,5 @@
 #
 # build.sh/launch.sh overrides BASE_IMAGE to point at a locally built base via
 # $QAIHA_BASE_IMAGE.
-ARG BASE_IMAGE=ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-f3ce55a28d93
+ARG BASE_IMAGE=ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-e59c60654dec
 FROM ${BASE_IMAGE}

@@ -107,7 +107,7 @@ _install_android_sdk() {
             local zlib_tmp
             zlib_tmp="$(mktemp -d)"
             with_retry "Download amd64 zlib1g deb" -- \
-                wget -q "http://ftp.us.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.2-3_amd64.deb" \
+                wget -q "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.2-4_amd64.deb" \
                 -O "${zlib_tmp}/zlib1g_amd64.deb"
             dpkg-deb -x "${zlib_tmp}/zlib1g_amd64.deb" "${zlib_tmp}/zlib1g_amd64"
             $SUDO cp "${zlib_tmp}/zlib1g_amd64"/usr/lib/x86_64-linux-gnu/libz.so.* /usr/x86_64-linux-gnu/lib/

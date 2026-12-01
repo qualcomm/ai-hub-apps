@@ -43,7 +43,7 @@ $ContainerName = "$ImageTag-container"
 
 # The Android toolchain lives in a prebuilt base image, so this build is just a
 # pull.
-$BaseImage = Resolve-BaseImage -Pinned "ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-f3ce55a28d93"
+$BaseImage = Resolve-BaseImage -Pinned "ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-e59c60654dec"
 $BuildArgs = @("--build-arg", "BASE_IMAGE=$BaseImage")
 
 # -Clean tears down prior build state (image, container, host-side outputs).

@@ -46,7 +46,7 @@ CONTAINER_NAME="$IMAGE_TAG-container"
 
 # The Android toolchain lives in a prebuilt base image, so this build is just a
 # pull.
-BASE_IMAGE="$(resolve_base_image "ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-f3ce55a28d93")"
+BASE_IMAGE="$(resolve_base_image "ghcr.io/qcom-ai-hub/qai-hub-apps-android-base:sha-e59c60654dec")"
 build_args=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
 
 # --clean tears down prior build state (image, container, host-side outputs).

@@ -11,6 +11,7 @@ FROM ${REGISTRY_PREFIX}ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    libbrotli1 \
     wget \
     && rm -rf /var/lib/apt/lists/*
 
