@@ -1245,7 +1245,9 @@ def multi_download(monkeypatch) -> dict[str, dict]:
     return assets
 
 
-def _gesture_app(**models: list[str]) -> App:
+def _gesture_app(
+    supplementary_files: list[dict] | None = None, **models: list[str]
+) -> App:
     """An app with detector + classifier components."""
     accepted = {
         "detector": [f"{_MP}:palm_detector", "other:palm_detector"],
@@ -1260,9 +1262,24 @@ def _gesture_app(**models: list[str]) -> App:
                     {"name": n, "dst_path": f"models/{n}.onnx", "aihm_model_ids": ids}
                     for n, ids in accepted.items()
                 ],
+                "supplementary_files": supplementary_files or [],
             },
         )
     )
+
+
+def test_fetch_places_supplementary_file_at_its_destination(multi_download, tmp_path):
+    app = _gesture_app(
+        supplementary_files=[{"name": "labels.txt", "dst_path": "assets/labels.txt"}]
+    )
+    app_dir = app.fetch(tmp_path, ModelRequest(model_arg="other"))
+
+    assert (app_dir / "assets" / "labels.txt").read_text() == "other:labels.txt"
+    assert not (app_dir / "models" / "labels.txt").exists()
+    meta = json.loads((app_dir / "models" / "detector_metadata.json").read_text())
+    assert meta["supplementary_files"][0]["filename"] == "../assets/labels.txt"
+    detector = Manifest.load(app_dir).models[0]
+    assert "assets/labels.txt" in detector.files
 
 
 def test_fetch_ambiguous_component_needs_key(multi_download, tmp_path):

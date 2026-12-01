@@ -7,6 +7,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Iterator
 from enum import Enum, unique
+from pathlib import PurePosixPath
 
 from pydantic import (
     ConfigDict,
@@ -111,6 +112,21 @@ class SupportedModel(BaseConfig):
     aihm_model_ids: list[ComponentRef]
 
 
+class SupplementaryFile(BaseConfig):
+    """Where to place one of a model asset's supplementary files.
+
+    Attributes
+    ----------
+    name
+        File name, as the asset's ``metadata.json`` lists it (e.g. ``labels.txt``).
+    dst_path
+        Destination path, relative to the app root.
+    """
+
+    name: str
+    dst_path: str
+
+
 class SupportedModels(BaseConfig):
     """The model components an app needs, where each goes, and what can fill it.
 
@@ -118,6 +134,9 @@ class SupportedModels(BaseConfig):
     detector and a classifier, each with two models to choose from::
 
         supported_models:
+          supplementary_files:
+            - name: labels.txt
+              dst_path: assets/labels.txt
           components:
             - name: detector
               dst_path: models/detector.tflite
@@ -130,9 +149,19 @@ class SupportedModels(BaseConfig):
     ----------
     components
         The app's components, in order.
+    supplementary_files
+        Destinations for supplementary files. Whichever component's model brings
+        a listed file, it is placed there; any other supplementary file goes
+        next to its model file.
     """
 
     components: list[SupportedModel]
+    supplementary_files: list[SupplementaryFile] = Field(default_factory=list)
+
+    @property
+    def supplementary_paths(self) -> dict[str, str]:
+        """Supplementary file name to its destination path."""
+        return {f.name: f.dst_path for f in self.supplementary_files}
 
     @property
     def paths(self) -> dict[str, str]:
@@ -151,6 +180,8 @@ class SupportedModels(BaseConfig):
         - At least one component, with unique names, each with at least one
           entry and no duplicates.
         - No two components share a destination path.
+        - ``supplementary_files`` names are unique bare file names, and their
+          destinations are distinct and differ from every component's.
         """
         if not self.components:
             raise ValueError("supported_models.components must not be empty.")
@@ -171,6 +202,27 @@ class SupportedModels(BaseConfig):
         paths = [c.dst_path for c in self.components if c.dst_path]
         if len(set(paths)) != len(paths):
             raise ValueError("supported_models.components paths must be unique.")
+        for f in self.supplementary_files:
+            if not f.name or PurePosixPath(f.name).name != f.name:
+                raise ValueError(
+                    f"supported_models.supplementary_files name '{f.name}' must be "
+                    "a file name, as the asset's metadata.json lists it."
+                )
+            if not f.dst_path:
+                raise ValueError(
+                    f"supported_models.supplementary_files {f.name} needs a "
+                    "destination path."
+                )
+        if len(self.supplementary_paths) != len(self.supplementary_files):
+            raise ValueError(
+                "supported_models.supplementary_files names must be unique."
+            )
+        dsts = list(self.supplementary_paths.values())
+        if len(set(dsts)) != len(dsts) or set(dsts) & set(paths):
+            raise ValueError(
+                "supported_models.supplementary_files destinations must be unique "
+                "and differ from every components dst_path."
+            )
         return self
 
     @property

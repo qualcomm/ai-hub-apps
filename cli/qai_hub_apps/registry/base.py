@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
+import os
 import shutil
 import tempfile
 import zipfile
@@ -351,10 +352,11 @@ class App:
         """Place each staged component's model and supplementary files into the app.
 
         A component's model file is renamed to its ``supported_models``
-        destination; its supplementary files go next to it under their own
-        names, so a file at the asset root lands next to every component. A
-        single-component app gets one ``metadata.json``; otherwise each
-        component gets ``<component>_metadata.json``.
+        destination. Its supplementary files go to their
+        ``supported_models.supplementary_files`` destination, or else next to
+        the model under their own names, so a file at the asset root lands next
+        to every component. A single-component app gets one ``metadata.json``;
+        otherwise each component gets ``<component>_metadata.json``.
 
         Parameters
         ----------
@@ -398,10 +400,14 @@ class App:
             # The component's model file, renamed to its dst_path.
             model_file = model_components(comp.metadata)[comp.key]
             claim(comp.asset_dir / model_file.filename, dst_model, comp)
-            # Its supplementary files, flattened into the model file's folder.
-            supplementary = supplementary_files_for(comp.metadata, comp.key)
-            for name in supplementary:
-                claim(comp.asset_dir / name, dst_dir / PurePosixPath(name).name, comp)
+            # Its supplementary files, at their supplementary_files destination or
+            # next to the model file. Asset path -> where it is placed.
+            placed_supplementary = {
+                name: self._supplementary_destination(name, dst_dir)
+                for name in supplementary_files_for(comp.metadata, comp.key)
+            }
+            for name, dst in placed_supplementary.items():
+                claim(comp.asset_dir / name, dst, comp)
 
             # Its metadata.json, trimmed to the files placed for it.
             meta_name = (
@@ -415,7 +421,7 @@ class App:
                 )
             sources[meta_dst] = comp.asset_dir / METADATA_FILENAME
             placed_meta = self._component_metadata(
-                comp.metadata, model_file, dst_model.name, supplementary
+                comp.metadata, model_file, dst_model.name, placed_supplementary, dst_dir
             )
             # What was placed, so a later switch can remove exactly these files.
             provenance.append(
@@ -426,10 +432,7 @@ class App:
                     requested=sel.asset,
                     files=[
                         dst_model.as_posix(),
-                        *(
-                            (dst_dir / PurePosixPath(n).name).as_posix()
-                            for n in supplementary
-                        ),
+                        *(dst.as_posix() for dst in placed_supplementary.values()),
                         meta_dst.as_posix(),
                     ],
                 )
@@ -457,14 +460,29 @@ class App:
         manifest.models = provenance
         manifest.write(app_dir)
 
+    def _supplementary_destination(self, name: str, model_dir: Path) -> Path:
+        """Where supplementary file *name* (its path in the asset) is placed.
+
+        Its ``supported_models.supplementary_files`` destination if one is set
+        for the file name, else next to the model in *model_dir*.
+        """
+        file_name = PurePosixPath(name).name
+        override = self.supported_models.supplementary_paths.get(file_name)
+        return Path(override) if override else model_dir / file_name
+
     @staticmethod
     def _component_metadata(
         metadata: ModelMetadata,
         model_file: ModelFileMetadata,
         placed_name: str,
-        supplementary: list[str],
+        supplementary: dict[str, Path],
+        meta_dir: Path,
     ) -> ModelMetadata:
-        """Metadata for one placed component, with file names as placed in the app."""
+        """Metadata for one placed component, with file paths as placed in the app.
+
+        Supplementary files are listed relative to *meta_dir*, the directory
+        the metadata is written to.
+        """
         out = ModelMetadata()
         out.CopyFrom(metadata)
         # Keep only this component's model file, under its placed name.
@@ -472,14 +490,16 @@ class App:
         placed_file = out.model_files.add()
         placed_file.CopyFrom(model_file)
         placed_file.filename = placed_name
-        # Keep only its supplementary files, flattened as they were placed.
-        names = set(supplementary)
-        kept = [f for f in metadata.supplementary_files if f.filename in names]
+        # Keep only its supplementary files, at their placed paths relative to
+        # meta_dir.
+        kept = [f for f in metadata.supplementary_files if f.filename in supplementary]
         del out.supplementary_files[:]
         for f in kept:
             entry = out.supplementary_files.add()
             entry.CopyFrom(f)
-            entry.filename = PurePosixPath(f.filename).name
+            entry.filename = Path(
+                os.path.relpath(supplementary[f.filename], meta_dir)
+            ).as_posix()
         return out
 
     def bundled_models(self, app_dir: Path) -> list[ModelProvenance]:

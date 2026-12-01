@@ -219,8 +219,13 @@ def _component(name: str, path: str, *model_ids: str) -> dict:
     return {"name": name, "dst_path": path, "aihm_model_ids": list(model_ids)}
 
 
-def _with_supported_models(components: list, **extra) -> dict:
-    return {**_REQUIRED_FIELDS, "supported_models": {"components": components}, **extra}
+def _with_supported_models(
+    components: list, supplementary_files: list | None = None, **extra
+) -> dict:
+    supported: dict = {"components": components}
+    if supplementary_files is not None:
+        supported["supplementary_files"] = supplementary_files
+    return {**_REQUIRED_FIELDS, "supported_models": supported, **extra}
 
 
 def test_supported_models_parses_and_round_trips():
@@ -231,7 +236,10 @@ def test_supported_models_parses_and_round_trips():
     assert info.model_ids == ["whisper_base", "whisper_small"]
     data = info.model_dump(mode="json")
     assert AppInfo.model_validate(data) == info
-    assert data["supported_models"] == {"components": _SUPPORTED_MODELS}
+    assert data["supported_models"] == {
+        "components": _SUPPORTED_MODELS,
+        "supplementary_files": [],
+    }
 
 
 @pytest.mark.parametrize("value", ["", ":key", "model:", "a:b:", "a:b:x||y", "a:b:c:d"])
@@ -265,6 +273,30 @@ def test_component_ref_rejects_malformed(value):
 def test_supported_models_validation(supported, match):
     with pytest.raises(ValidationError, match=match):
         AppInfo.model_validate(_with_supported_models(supported))
+
+
+@pytest.mark.parametrize(
+    ("supplementary_files", "match"),
+    [
+        ([{"name": "x/labels.txt", "dst_path": "a/labels.txt"}], "must be a file name"),
+        ([{"name": "labels.txt", "dst_path": ""}], "needs a destination path"),
+        (
+            [
+                {"name": "labels.txt", "dst_path": "a/labels.txt"},
+                {"name": "labels.txt", "dst_path": "b/labels.txt"},
+            ],
+            "names must be unique",
+        ),
+        (
+            [{"name": "labels.txt", "dst_path": "m/a.onnx"}],
+            "destinations must be unique",
+        ),
+    ],
+)
+def test_supplementary_files_validation(supplementary_files, match):
+    components = [_component("a", "m/a.onnx", "whisper_base")]
+    with pytest.raises(ValidationError, match=match):
+        AppInfo.model_validate(_with_supported_models(components, supplementary_files))
 
 
 def test_disable_cli_model_fetch_requires_no_paths():

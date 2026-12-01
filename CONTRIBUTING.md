@@ -292,6 +292,9 @@ supported_models:
     - name: decoder
       dst_path: models/decoder.onnx
       aihm_model_ids: [whisper_base:decoder]
+  supplementary_files:               # optional
+    - name: labels.txt               # file name, as the asset's metadata.json lists it
+      dst_path: assets/labels.txt        # destination path, relative to the app
 ```
 
 - A model's component keys are the `model_files[].filename` stems in its asset
@@ -317,9 +320,10 @@ supported_models:
   ```
 - On fetch, each component's model file is renamed to its destination; its
   supplementary files (those in the same folder of the asset, or at its root) are
-  placed next to it under their own names. Every file in the asset must be listed
-  in its `metadata.json`. Two components bringing different files with the same
-  name is an error. A single-component app gets `metadata.json`; otherwise each
+  placed next to it under their own names, unless `supplementary_files` gives that
+  file a destination. Every file in the asset must be listed in its
+  `metadata.json`. Two components bringing different files with the same name is
+  an error. A single-component app gets `metadata.json`; otherwise each
   component gets `<component>_metadata.json`, both in the proto JSON format.
 
 ### Supported devices

@@ -12,6 +12,9 @@ app_type: 'ubuntu'
 static_img_filename: 'VideoClassification.png'
 app_repo_relative_path: 'video_classification_ubuntu_py'
 supported_models:
+  supplementary_files:
+    - name: labels.txt
+      dst_path: 'models/labels.txt'
   components:
     - name: classifier
       dst_path: 'models/classifier.tflite'

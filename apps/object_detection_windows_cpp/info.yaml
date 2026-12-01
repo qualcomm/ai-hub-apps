@@ -3,6 +3,9 @@ id: object_detection_windows_cpp
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
 supported_models:
+  supplementary_files:
+    - name: labels.txt
+      dst_path: 'assets/models/labels.txt'
   components:
     - name: detector
       dst_path: 'assets/models/detection.onnx'

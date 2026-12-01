@@ -179,6 +179,9 @@ apps:
       - squeezenet1_1
       - vit
       - wideresnet50
+    supplementary_files:
+    - name: labels.txt
+      dst_path: src/main/assets/labels.txt
   languages:
   - Java
   supported_devices:
@@ -254,6 +257,9 @@ apps:
       - squeezenet1_1
       - vit
       - wideresnet50
+    supplementary_files:
+    - name: labels.txt
+      dst_path: assets/models/labels.txt
   languages:
   - C++
   supported_devices:
@@ -337,6 +343,9 @@ apps:
       dst_path: models/vgg_3d_detection.tflite
       aihm_model_ids:
       - deepbox:vgg_3d_detection
+    supplementary_files:
+    - name: labels.txt
+      dst_path: models/labels.txt
   languages:
   - Python
   supported_devices:
@@ -368,6 +377,9 @@ apps:
       - yolov8_det
       - yolov10_det
       - yolov11_det
+    supplementary_files:
+    - name: labels.txt
+      dst_path: src/main/assets/labels.txt
   languages:
   - Java
   supported_devices:
@@ -399,6 +411,9 @@ apps:
       - yolov10_det
       - yolov11_det
       - yolor
+    supplementary_files:
+    - name: labels.txt
+      dst_path: models/labels.txt
   languages:
   - Python
   supported_devices:
@@ -429,6 +444,9 @@ apps:
       - yolov6
       - yolov7
       - yolov8_det
+    supplementary_files:
+    - name: labels.txt
+      dst_path: assets/models/labels.txt
   languages:
   - C++
   supported_devices:
@@ -661,6 +679,9 @@ apps:
       - resnet_2plus1d
       - resnet_3d
       - resnet_mixed
+    supplementary_files:
+    - name: labels.txt
+      dst_path: models/labels.txt
   languages:
   - Python
   supported_devices:
@@ -711,6 +732,9 @@ apps:
       dst_path: models/yamnet.tflite
       aihm_model_ids:
       - yamnet
+    supplementary_files:
+    - name: labels.txt
+      dst_path: models/labels.txt
   languages:
   - Python
   supported_devices:

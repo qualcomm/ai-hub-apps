@@ -4,6 +4,9 @@ license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
 models: ['mobilenet_v2']
 supported_models:
+  supplementary_files:
+    - name: labels.txt
+      dst_path: 'assets/models/labels.txt'
   components:
     - name: classifier
       dst_path: 'assets/models/classification.onnx'

@@ -3,6 +3,9 @@ id: object_detection_android
 license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
 license_type: bsd-3-clause
 supported_models:
+  supplementary_files:
+    - name: labels.txt
+      dst_path: 'src/main/assets/labels.txt'
   components:
     - name: detector
       dst_path: 'src/main/assets/detector.tflite'

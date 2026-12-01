@@ -12,6 +12,9 @@ app_type: 'imsdk'
 static_img_filename: 'app_screen.png'
 app_repo_relative_path: 'object_detection_qimsdk_yolo_py'
 supported_models:
+  supplementary_files:
+    - name: labels.txt
+      dst_path: 'models/labels.txt'
   components:
     - name: detector
       dst_path: 'models/detector.tflite'
