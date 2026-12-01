@@ -36,7 +36,7 @@ cd ~/video_classification_ubuntu_py
 
 If you cloned the release branch, the app directory is already self-contained — but **model weights are not included**. Download ResNet-2Plus1D from [AI Hub Models](https://aihub.qualcomm.com/iot/models), unzip the bundle, and copy its contents into `models/`, renaming the model file to `models/classifier.tflite`.
 
-Compatible model assets must include their own `labels.txt` file.
+Compatible model assets ship their class labels as `labels.txt`; copy it into `models/` along with `metadata.json`.
 
 ## Build
 

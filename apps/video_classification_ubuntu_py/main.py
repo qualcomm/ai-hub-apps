@@ -10,10 +10,11 @@ import cv2
 import numpy as np
 import utils.constants as C
 from ai_edge_litert.interpreter import Delegate, Interpreter
+from qai_hub_apps_utils.config import ModelMetadata
 from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.quantization import dequantize, quantize
+from qai_hub_apps_utils.tensor_shapes import parse_nthwc_ncthw
 from utils.input_processing import read_video_rgb, sample_clips, sample_video
-from utils.model_metadata import ModelMetadata, load_model_metadata
 from utils.postprocessing import load_labels, top_k_predictions
 from utils.preprocessing import (
     clip_to_input,
@@ -163,7 +164,9 @@ def classify_video(
     Each sampled clip is classified independently and the per-clip softmax
     probabilities are averaged.
     """
-    crop_h, crop_w = metadata.crop_size
+    layout = parse_nthwc_ncthw(metadata.input.shape, channels=3)
+    channels_first, num_frames = layout.channels_first, layout.num_frames
+    crop_h, crop_w = layout.height, layout.width
     # 112x112 Kinetics models expect 15 fps frames and a fixed-size resize;
     # anything else keeps its native rate and aspect ratio.
     is_kinetics_112 = crop_h == crop_w == C.KINETICS_SPATIAL_DIM
@@ -171,7 +174,6 @@ def classify_video(
         args.video, target_fps=C.KINETICS_TARGET_FPS if is_kinetics_112 else None
     )
 
-    num_frames = metadata.num_frames
     if args.num_clips > 1:
         clips = sample_clips(video, num_frames, args.num_clips)
     else:
@@ -185,7 +187,7 @@ def classify_video(
             else preprocess_frame(frame, crop_h, crop_w)
             for frame in raw_clip
         ]
-        clip = clip_to_input(frames, channels_first=metadata.is_channels_first)
+        clip = clip_to_input(frames, channels_first=channels_first)
         scores = run_inference(clip, interpreter, input_detail, output_detail)
         score_sum = scores if score_sum is None else score_sum + scores
 
@@ -203,7 +205,7 @@ def main(args: argparse.Namespace) -> None:
         raise SystemExit("--num-clips must be at least 1.")
 
     models_dir = Path("models")
-    metadata = load_model_metadata(models_dir)
+    metadata = ModelMetadata.load(models_dir)
     labels = load_labels(models_dir, metadata)
 
     interpreter = load_interpreter(args, metadata)

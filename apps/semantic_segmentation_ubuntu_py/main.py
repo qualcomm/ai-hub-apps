@@ -16,16 +16,16 @@ import gi
 import numpy as np
 import utils.constants as C
 from ai_edge_litert.interpreter import Delegate, Interpreter
-from qai_hub_apps_utils.config import AppInfo
+from qai_hub_apps_utils.config import AppInfo, ModelMetadata
 from qai_hub_apps_utils.fps import FpsCounter
 from qai_hub_apps_utils.image_processing import resize_pad
 from qai_hub_apps_utils.input_devices import get_default_video_device
 from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.quantization import dequantize, quantize
+from qai_hub_apps_utils.tensor_shapes import parse_nhwc_nchw
 from qai_hub_apps_utils.webui import WebUI
 from utils.input_processing import get_gstreamer_input_pipeline
 from utils.model_io_processing import blend_mask, decode_mask
-from utils.model_metadata import load_model_metadata
 
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
@@ -273,8 +273,9 @@ def main(args: argparse.Namespace) -> None:
     # Read the model's file name and I/O shapes from metadata.json (shipped with
     # the asset)
     models_dir = Path(C.MODELS_DIR)
-    metadata = load_model_metadata(models_dir)
-    input_size = (metadata.input_height, metadata.input_width)
+    metadata = ModelMetadata.load(models_dir)
+    layout = parse_nhwc_nchw(metadata.input.shape, channels=3)
+    input_size = (layout.height, layout.width)
 
     delegate_path = (
         args.qairt_path / "lib" / "aarch64-oe-linux-gcc11.2" / "libQnnTFLiteDelegate.so"

@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from google.protobuf import json_format
+from qai_hub_models_cli.proto.model_metadata_pb2 import ModelMetadata
 from qai_hub_models_cli.proto.platform_pb2 import (
     DeviceInfo,
     OperatingSystem,
@@ -20,6 +22,10 @@ from qai_hub_apps.configs.app_yaml import (
     AppInfo,
     AppLanguage,
     AppType,
+)
+from qai_hub_apps.configs.model_metadata import (
+    METADATA_FILENAME,
+    write_model_metadata,
 )
 from qai_hub_apps.registry.base import App, Registry
 from qai_hub_apps.utils import scripts
@@ -61,6 +67,40 @@ def app_info_defaults(**overrides: object) -> dict:
 def make_app_info(**overrides) -> AppInfo:
     """Factory for AppInfo with sensible defaults. Accepts keyword overrides."""
     return AppInfo(**app_info_defaults(**overrides))
+
+
+def make_model_asset(
+    path: Path,
+    *,
+    model_files: Sequence[str],
+    model_id: str | None = "test_model",
+    supplementary_files: Sequence[str] = (),
+    extra_files: Sequence[str] = (),
+    with_metadata: bool = True,
+) -> Path:
+    """Create an extracted model asset in *path* and return it.
+
+    Writes each model, supplementary and extra file (paths may be nested) plus a
+    ``metadata.json`` listing the model and supplementary files. ``extra_files``
+    are left out of the metadata; ``model_id=None`` leaves that field out.
+    """
+    path.mkdir(parents=True, exist_ok=True)
+    for name in (*model_files, *supplementary_files, *extra_files):
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(f"{model_id}:{name}")
+    if not with_metadata:
+        return path
+    metadata_path = path / METADATA_FILENAME
+    metadata = json_format.ParseDict(
+        {
+            "model_id": model_id or "",
+            "model_files": [{"filename": name} for name in model_files],
+            "supplementary_files": [{"filename": n} for n in supplementary_files],
+        },
+        ModelMetadata(),
+    )
+    write_model_metadata(metadata, metadata_path)
+    return path
 
 
 def make_device(

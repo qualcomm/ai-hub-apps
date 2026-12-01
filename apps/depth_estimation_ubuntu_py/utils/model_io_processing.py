@@ -9,35 +9,6 @@ import cv2
 import numpy as np
 
 
-def image_input_layout(input_shape: list[int]) -> tuple[bool, int, int]:
-    """
-    Read an image model's layout from its 4-D input shape.
-
-    Parameters
-    ----------
-    input_shape
-        Input tensor shape, NHWC or NCHW, with a channel dim of 3.
-
-    Returns
-    -------
-    tuple[bool, int, int]
-        ``(channels_first, height, width)``.
-
-    Raises
-    ------
-    ValueError
-        If the shape is not 4-D with a channel dim of 3.
-    """
-    if len(input_shape) != 4 or 3 not in input_shape[1:]:
-        raise ValueError(
-            "Expected a 4-D input shape with a channel dim of 3 (NHWC or "
-            f"NCHW); got {input_shape}"
-        )
-    if input_shape.index(3, 1) == 1:
-        return True, input_shape[2], input_shape[3]
-    return False, input_shape[1], input_shape[2]
-
-
 def decode_depth(model_output: np.ndarray) -> np.ndarray:
     """
     Convert a raw model output tensor into a 2-D depth map.

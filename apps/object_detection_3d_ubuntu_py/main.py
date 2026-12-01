@@ -16,23 +16,24 @@ import numpy as np
 import utils.constants as C
 from ai_edge_litert.interpreter import Delegate, Interpreter
 from qai_hub_apps_utils.bbox_processing import batched_nms
-from qai_hub_apps_utils.config import AppInfo
+from qai_hub_apps_utils.config import AppInfo, ModelMetadata
 from qai_hub_apps_utils.fps import FpsCounter
 from qai_hub_apps_utils.input_devices import get_default_video_device
 from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.quantization import dequantize, quantize
+from qai_hub_apps_utils.tensor_shapes import TensorLayout, parse_nhwc_nchw
 from qai_hub_apps_utils.webui import WebUI
 from utils.draw import draw_3d_box
 from utils.geometry import build_projection_matrix
 from utils.input_processing import get_gstreamer_input_pipeline
 from utils.model_io_processing import (
     decode_3d_box,
+    find_model,
     load_labels,
     preprocess_crop,
     preprocess_frame,
     select_detections,
 )
-from utils.model_metadata import ModelIO, find_model, load_model_metadata
 
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
@@ -132,9 +133,9 @@ def _get_outputs(
 def run_inference(
     rgb_frame: np.ndarray,
     detector: Interpreter,
-    detector_io: ModelIO,
+    detector_layout: TensorLayout,
     box3d: Interpreter,
-    box3d_io: ModelIO,
+    box3d_layout: TensorLayout,
     labels: list[str],
     proj_matrix: np.ndarray,
 ) -> list[tuple[float, np.ndarray, np.ndarray, str]]:
@@ -146,12 +147,12 @@ def run_inference(
         RGB image of shape [H, W, 3] and dtype uint8.
     detector
         TFLite interpreter for the 2D detector.
-    detector_io
-        I/O contract of the 2D detector.
+    detector_layout
+        Input layout of the 2D detector.
     box3d
         TFLite interpreter for the 3D box head.
-    box3d_io
-        I/O contract of the 3D box head.
+    box3d_layout
+        Input layout of the 3D box head.
     labels
         Class labels indexed by the detector's class index.
     proj_matrix
@@ -170,9 +171,9 @@ def run_inference(
         detector_input,
         preprocess_frame(
             rgb_frame,
-            detector_io.input_height,
-            detector_io.input_width,
-            detector_io.channels_first,
+            detector_layout.height,
+            detector_layout.width,
+            detector_layout.channels_first,
         ),
     )
     detector.invoke()
@@ -189,7 +190,7 @@ def run_inference(
         boxes[0],
         scores[0],
         class_indices[0],
-        (detector_io.input_height, detector_io.input_width),
+        (detector_layout.height, detector_layout.width),
         (frame_height, frame_width),
     )
 
@@ -207,9 +208,9 @@ def run_inference(
             preprocess_crop(
                 rgb_frame,
                 box_2d,
-                box3d_io.input_height,
-                box3d_io.input_width,
-                box3d_io.channels_first,
+                box3d_layout.height,
+                box3d_layout.width,
+                box3d_layout.channels_first,
             ),
         )
         box3d.invoke()
@@ -288,16 +289,18 @@ def main(args: argparse.Namespace) -> None:
     # The bundle ships two models; resolve each by its output names so the app
     # does not depend on their file names.
     models_dir = Path(C.MODELS_DIR)
-    metadata = load_model_metadata(models_dir)
-    detector_io = find_model(metadata, C.DETECTOR_OUTPUTS)
-    box3d_io = find_model(metadata, C.BOX3D_OUTPUTS)
+    metadata = ModelMetadata.load(models_dir)
+    detector_file = find_model(metadata, C.DETECTOR_OUTPUTS)
+    box3d_file = find_model(metadata, C.BOX3D_OUTPUTS)
+    detector_layout = parse_nhwc_nchw(detector_file.inputs[0].shape, channels=3)
+    box3d_layout = parse_nhwc_nchw(box3d_file.inputs[0].shape, channels=3)
     labels = load_labels(str(models_dir / C.LABELS_FILE))
 
     detector = Interpreter(
-        str(models_dir / detector_io.filename), experimental_delegates=[delegate]
+        str(models_dir / detector_file.filename), experimental_delegates=[delegate]
     )
     box3d = Interpreter(
-        str(models_dir / box3d_io.filename), experimental_delegates=[delegate]
+        str(models_dir / box3d_file.filename), experimental_delegates=[delegate]
     )
     detector.allocate_tensors()
     box3d.allocate_tensors()
@@ -325,8 +328,8 @@ def main(args: argparse.Namespace) -> None:
             (
                 "Components",
                 [
-                    (detector_io.filename, "TFLITE (NPU)"),
-                    (box3d_io.filename, "TFLITE (NPU)"),
+                    (detector_file.filename, "TFLITE (NPU)"),
+                    (box3d_file.filename, "TFLITE (NPU)"),
                 ],
             ),
         ],
@@ -348,9 +351,9 @@ def main(args: argparse.Namespace) -> None:
             for orientation, dimension, location, label in run_inference(
                 rgb_frame,
                 detector,
-                detector_io,
+                detector_layout,
                 box3d,
-                box3d_io,
+                box3d_layout,
                 labels,
                 proj_matrix,
             ):

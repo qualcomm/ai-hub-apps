@@ -12,14 +12,14 @@ import cv2
 import numpy as np
 import utils.constants as C
 from ai_edge_litert.interpreter import Delegate, Interpreter
-from qai_hub_apps_utils.config import AppInfo
+from qai_hub_apps_utils.config import AppInfo, ModelMetadata
 from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.quantization import dequantize, quantize
+from qai_hub_apps_utils.tensor_shapes import TensorLayout, parse_nhwc_nchw
 from qai_hub_apps_utils.webui import WebUI
 from utils.draw import build_legend, colorize_range_view, compose_view, render_bev
 from utils.input_processing import load_scan, project_scan
 from utils.model_io_processing import decode_class_map, unproject_labels
-from utils.model_metadata import ModelMetadata, load_model_metadata
 
 
 def _set_input(
@@ -84,7 +84,7 @@ def run_inference(
     interpreter: Interpreter,
     input_details: list[dict[str, Any]],
     output_details: list[dict[str, Any]],
-    metadata: ModelMetadata,
+    layout: TensorLayout,
     legend: np.ndarray,
     timings: dict[str, float] | None = None,
 ) -> np.ndarray:
@@ -100,8 +100,8 @@ def run_inference(
         Input tensor details from interpreter.get_input_details().
     output_details
         Output tensor details from interpreter.get_output_details().
-    metadata
-        The model's I/O contract, giving the projection size and layout.
+    layout
+        The model input's projection size and layout.
     legend
         Pre-rendered class-color key to place beside the bird's-eye view.
     timings
@@ -119,9 +119,9 @@ def run_inference(
     projection = project_scan(
         points,
         remissions,
-        metadata.input_height,
-        metadata.input_width,
-        metadata.channels_first,
+        layout.height,
+        layout.width,
+        layout.channels_first,
     )
     _set_input(interpreter, input_details, projection.model_input)
 
@@ -175,7 +175,8 @@ def main(args: argparse.Namespace) -> None:
         )
 
     models_dir = Path(C.MODELS_DIR)
-    metadata = load_model_metadata(models_dir)
+    metadata = ModelMetadata.load(models_dir)
+    layout = parse_nhwc_nchw(metadata.input.shape, channels=C.NUM_INPUT_CHANNELS)
 
     delegate_path = (
         args.qairt_path / "lib" / "aarch64-oe-linux-gcc11.2" / "libQnnTFLiteDelegate.so"
@@ -218,7 +219,7 @@ def main(args: argparse.Namespace) -> None:
         interpreter,
         interpreter.get_input_details(),
         interpreter.get_output_details(),
-        metadata,
+        layout,
         legend,
         timings=timings if args.profile else None,
     )
@@ -249,7 +250,7 @@ def main(args: argparse.Namespace) -> None:
                 "title": "Scan",
                 "rows": [
                     ("Source", args.lidar_source.name),
-                    ("Projection", f"{metadata.input_width}x{metadata.input_height}"),
+                    ("Projection", f"{layout.width}x{layout.height}"),
                     *(
                         [
                             ("Inference", f"{timings['inference'] * 1e3:.1f} ms"),

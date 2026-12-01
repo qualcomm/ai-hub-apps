@@ -49,7 +49,7 @@ Sourced by app install/test scripts and the generated build/launch scripts, neve
 |------|-------|-------------|
 | [`compare_images.py`](python/compare_images.py) |  | Compare two images using mean absolute difference. |
 | [`qai_hub_apps_utils/bbox_processing.py`](python/qai_hub_apps_utils/bbox_processing.py) | `[bbox_processing]` | Bounding-box math: IoU, NMS, and box format/rotation conversions. |
-| [`qai_hub_apps_utils/config.py`](python/qai_hub_apps_utils/config.py) | `[config]` | An app's own configuration, read from its ``info.yaml``. |
+| [`qai_hub_apps_utils/config.py`](python/qai_hub_apps_utils/config.py) | `[config]` | An app's own configuration: its ``info.yaml`` and its models' ``metadata.json``. |
 | [`qai_hub_apps_utils/draw.py`](python/qai_hub_apps_utils/draw.py) | `[draw]` | OpenCV drawing helpers for keypoints, connections, and boxes. |
 | [`qai_hub_apps_utils/fps.py`](python/qai_hub_apps_utils/fps.py) |  | Frames-per-second counter for processing loops. |
 | [`qai_hub_apps_utils/image_processing.py`](python/qai_hub_apps_utils/image_processing.py) | `[image_processing]` | Image and coordinate transforms: resize/pad, affines, and denormalization. |
@@ -58,6 +58,7 @@ Sourced by app install/test scripts and the generated build/launch scripts, neve
 | [`qai_hub_apps_utils/onnxruntime_qnn.py`](python/qai_hub_apps_utils/onnxruntime_qnn.py) | `[onnxruntime_qnn]` | Shared helpers for running ONNX models via the ONNX Runtime QNN Execution Provider. |
 | [`qai_hub_apps_utils/platform.py`](python/qai_hub_apps_utils/platform.py) | `[platform]` | Access the target device that ``qai-hub-apps run`` configured for this run. |
 | [`qai_hub_apps_utils/quantization.py`](python/qai_hub_apps_utils/quantization.py) | `[quantization]` | Quantize and dequantize tensors with zero points and scales. |
+| [`qai_hub_apps_utils/tensor_shapes.py`](python/qai_hub_apps_utils/tensor_shapes.py) | `[tensor_shapes]` | Read the dimensions of model input tensors from their shapes. |
 | [`qai_hub_apps_utils/webui.py`](python/qai_hub_apps_utils/webui.py) | `[webui]` | Shared Flask-based live-video web UI for Ubuntu-py apps. |
 | [`setup.py`](python/setup.py) |  | Dynamic optional-dependency discovery for qai-hub-apps-utils. |
 

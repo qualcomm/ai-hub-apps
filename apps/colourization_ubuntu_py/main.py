@@ -16,15 +16,15 @@ import gi
 import numpy as np
 import utils.constants as C
 from ai_edge_litert.interpreter import Delegate, Interpreter
-from qai_hub_apps_utils.config import AppInfo
+from qai_hub_apps_utils.config import AppInfo, ModelMetadata
 from qai_hub_apps_utils.fps import FpsCounter
 from qai_hub_apps_utils.input_devices import get_default_video_device
 from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.quantization import dequantize, quantize
+from qai_hub_apps_utils.tensor_shapes import parse_nhwc_nchw
 from qai_hub_apps_utils.webui import WebUI
 from utils.input_processing import get_gstreamer_input_pipeline
 from utils.model_io_processing import colorize, decode_chroma, preprocess
-from utils.model_metadata import load_model_metadata
 
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
@@ -274,8 +274,9 @@ def main(args: argparse.Namespace) -> None:
     appsink.connect("new-sample", on_new_sample)
 
     models_dir = Path(C.MODELS_DIR)
-    metadata = load_model_metadata(models_dir)
-    input_size = (metadata.input_height, metadata.input_width)
+    metadata = ModelMetadata.load(models_dir)
+    layout = parse_nhwc_nchw(metadata.input.shape, channels=3)
+    input_size = (layout.height, layout.width)
 
     model_path = str(models_dir / metadata.model_filename)
     interpreter, backend = build_interpreter(model_path, args)
@@ -310,7 +311,7 @@ def main(args: argparse.Namespace) -> None:
         input_details,
         output_details,
         input_size,
-        metadata.channels_first,
+        layout.channels_first,
     )
 
     fps_counter = FpsCounter()
@@ -345,7 +346,7 @@ def main(args: argparse.Namespace) -> None:
             input_details,
             output_details,
             input_size,
-            metadata.channels_first,
+            layout.channels_first,
             timings,
         )
         _last_latency_ms = (time.perf_counter() - start) * 1000

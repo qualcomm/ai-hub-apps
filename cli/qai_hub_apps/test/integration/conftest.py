@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from qai_hub_apps import __version__
+from qai_hub_apps.conftest import make_model_asset
 from qai_hub_apps.main import main
 from qai_hub_apps.registry.base import Registry
 
@@ -107,17 +108,11 @@ def whisper_app_zip(tmp_path: Path) -> Path:
 @pytest.fixture
 def exported_model_dir(tmp_path: Path) -> Path:
     """A locally-exported model directory (metadata.json + model file)."""
-    import json
-
-    export = tmp_path / "exported_model"
-    export.mkdir()
-    (export / "whisper_base.onnx").write_text("MODEL\n")
-    (export / "metadata.json").write_text(
-        json.dumps(
-            {"model_id": "whisper_base", "model_files": {"whisper_base.onnx": {}}}
-        )
+    return make_model_asset(
+        tmp_path / "exported_model",
+        model_files=["whisper_base.onnx"],
+        model_id="whisper_base",
     )
-    return export
 
 
 @pytest.fixture

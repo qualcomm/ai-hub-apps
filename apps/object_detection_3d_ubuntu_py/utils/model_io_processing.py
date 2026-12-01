@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import cv2
 import numpy as np
+from qai_hub_apps_utils.config import ModelFile, ModelMetadata
 
 import utils.constants as C
 from utils.geometry import calc_location, calc_theta_ray
@@ -200,3 +203,36 @@ def decode_3d_box(
     if location is None:
         return None
     return alpha + theta_ray, dimension, location
+
+
+def find_model(metadata: ModelMetadata, output_names: Sequence[str]) -> ModelFile:
+    """Pick the model file whose outputs are exactly *output_names*.
+
+    The bundle ships two models; matching on outputs keeps the app independent
+    of their file names.
+
+    Parameters
+    ----------
+    metadata
+        Metadata of the model bundle.
+    output_names
+        Output tensor names identifying the wanted model.
+
+    Returns
+    -------
+    ModelFile
+        The matching model file.
+
+    Raises
+    ------
+    ValueError
+        If no model file has exactly these outputs.
+    """
+    wanted = set(output_names)
+    for model_file in metadata.model_files:
+        if {o.name for o in model_file.outputs} == wanted:
+            return model_file
+    available = {f.filename: [o.name for o in f.outputs] for f in metadata.model_files}
+    raise ValueError(
+        f"No model in the bundle has outputs {sorted(wanted)}. Available: {available}"
+    )

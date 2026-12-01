@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import logging
 import shutil
 import tempfile
@@ -18,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from packaging.version import Version
 from prettytable import PrettyTable
 from qai_hub_models_cli.fetch import get_asset_url
+from qai_hub_models_cli.proto.model_metadata_pb2 import ModelMetadata
 from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
 from qai_hub_models_cli.utils import (
     download,
@@ -31,6 +31,12 @@ from qai_hub_apps import __version__, _is_dev
 from qai_hub_apps.configs.app_yaml import AppInfo, AppLanguage, AppStatus
 from qai_hub_apps.configs.manifest import Manifest, ModelProvenance
 from qai_hub_apps.configs.model_asset import ModelAsset
+from qai_hub_apps.configs.model_metadata import (
+    METADATA_FILENAME,
+    ModelMetadataError,
+    load_model_metadata,
+    write_model_metadata,
+)
 from qai_hub_apps.configs.registry_yaml import AppRegistry
 from qai_hub_apps.errors import (
     AppIncompatibleError,
@@ -247,10 +253,12 @@ class App:
         download(model_download_url, dest, extract=True, quiet=is_quiet())
         logger.debug("Downloaded and extracted model asset into %s", dest)
 
-    def _read_model_metadata(self, model_dir: Path, model_asset: ModelAsset) -> dict:
+    def _read_model_metadata(
+        self, model_dir: Path, model_asset: ModelAsset
+    ) -> ModelMetadata:
         """Read and validate metadata.json for a model in *model_dir*."""
         is_local = model_asset.path is not None
-        metadata_path = model_dir / "metadata.json"
+        metadata_path = model_dir / METADATA_FILENAME
         logger.debug("Reading model metadata from %s", metadata_path)
         if not metadata_path.exists():
             if is_local:
@@ -269,42 +277,55 @@ class App:
                 f"This is likely a bug - please file an issue and we'll look into it:\n"
                 f"  {issue_url}"
             )
-        with open(metadata_path) as f:
-            metadata = json.load(f)
-
-        missing = [key for key in ("model_id", "model_files") if key not in metadata]
-        if missing:
-            if is_local:
-                raise AppIncompatibleError(
-                    f"metadata.json at '{model_asset.path}' is missing required "
-                    f"field(s): {', '.join(missing)}. Ensure you exported the model "
-                    "using the AI Hub Models package "
-                    "(https://github.com/qualcomm/ai-hub-models)."
+        try:
+            metadata = load_model_metadata(metadata_path)
+        except ModelMetadataError as e:
+            reason = str(e)
+        else:
+            missing = [
+                name
+                for name, present in (
+                    ("model_id", bool(metadata.model_id)),
+                    ("model_files", bool(metadata.model_files)),
                 )
-            issue_url = make_issue_url(
-                title=f"Model asset metadata missing field(s) for app '{self.id}'",
-                body=(
-                    f"App: {self.id}\nModel ID: {model_asset.model_id}\n"
-                    f"AI Hub Models version: {QAIHM_VERSION}\n"
-                    f"Missing field(s): {', '.join(missing)}"
-                ),
-            )
-            raise AppIncompatibleError(
-                f"metadata.json for model '{model_asset.model_id}' downloaded for '{self.id}' "
-                f"is missing required field(s): {', '.join(missing)}. "
-                f"This is likely a bug - please file an issue and we'll look into it:\n"
-                f"  {issue_url}"
-            )
+                if not present
+            ]
+            if not missing:
+                logger.debug(
+                    "Parsed metadata: model_id=%s, model_files=%s",
+                    metadata.model_id,
+                    [f.filename for f in metadata.model_files],
+                )
+                return metadata
+            reason = f"missing required field(s): {', '.join(missing)}"
 
-        logger.debug(
-            "Parsed metadata: model_id=%s, model_files=%s",
-            metadata["model_id"],
-            list(metadata["model_files"].keys()),
+        if is_local:
+            raise AppIncompatibleError(
+                f"metadata.json at '{model_asset.path}' is invalid: {reason}. "
+                "Ensure you exported the model using the AI Hub Models package "
+                "(https://github.com/qualcomm/ai-hub-models)."
+            )
+        issue_url = make_issue_url(
+            title=f"Invalid model asset metadata for app '{self.id}'",
+            body=(
+                f"App: {self.id}\nModel ID: {model_asset.model_id}\n"
+                f"AI Hub Models version: {QAIHM_VERSION}\n"
+                f"Error: {reason}"
+            ),
         )
-        return metadata
+        raise AppIncompatibleError(
+            f"metadata.json for model '{model_asset.model_id}' downloaded for '{self.id}' "
+            f"is invalid: {reason}. "
+            f"This is likely a bug - please file an issue and we'll look into it:\n"
+            f"  {issue_url}"
+        )
 
     def _place_model_in_app(
-        self, model_dir: Path, app_dir: Path, metadata: dict, model_asset: ModelAsset
+        self,
+        model_dir: Path,
+        app_dir: Path,
+        metadata: ModelMetadata,
+        model_asset: ModelAsset,
     ) -> None:
         """Move a model asset's files into the app's source tree.
 
@@ -316,8 +337,8 @@ class App:
         """
         self._remove_recorded_model_files(app_dir)
         placed: list[str] = []
-        model_id = metadata["model_id"]
-        src_names = list(metadata["model_files"].keys())
+        model_id = metadata.model_id
+        src_names = [f.filename for f in metadata.model_files]
         logger.debug(
             "Placing model '%s' (%d file(s)) into app '%s' using %s",
             model_id,
@@ -358,16 +379,13 @@ class App:
             for item in model_dir.iterdir():
                 dest_name = rename_map.get(item.name, item.name)
                 placed.append(str(models_dest.relative_to(app_dir) / dest_name))
-                if item.name == "metadata.json":
-                    # Update model_files keys to reflect renames, then write
-                    updated_files = {
-                        rename_map.get(k, k): v
-                        for k, v in metadata["model_files"].items()
-                    }
-                    metadata["model_files"] = updated_files
-                    (models_dest / "metadata.json").write_text(
-                        json.dumps(metadata, indent=2)
-                    )
+                if item.name == METADATA_FILENAME:
+                    # Update model_files names to reflect renames, then write
+                    for model_file in metadata.model_files:
+                        model_file.filename = rename_map.get(
+                            model_file.filename, model_file.filename
+                        )
+                    write_model_metadata(metadata, models_dest / METADATA_FILENAME)
                 else:
                     shutil.move(str(item), models_dest / dest_name)
         else:
@@ -456,13 +474,13 @@ class App:
 
     def _stage_and_validate_model(
         self, model_asset: ModelAsset, tmp: Path
-    ) -> tuple[Path, dict]:
+    ) -> tuple[Path, ModelMetadata]:
         """Stage *model_asset* under *tmp* and validate it against this app."""
         model_tmp = tmp / "model_asset"
         self._stage_model(model_asset, model_tmp)
         metadata = self._read_model_metadata(model_tmp, model_asset)
         logger.debug("Validating staged model against app '%s'", self.id)
-        meta_model_id = metadata["model_id"]
+        meta_model_id = metadata.model_id
         if model_asset.path is not None:
             # check the local model is supported by the app
             self._ensure_model_supported(ModelAsset(model_id=meta_model_id))
@@ -526,7 +544,7 @@ class App:
             model_tmp, metadata = self._stage_and_validate_model(model_asset, tmp)
             self._place_model_in_app(model_tmp, app_dir, metadata, model_asset)
 
-        logger.info("Switched '%s' to model '%s'.", self.id, metadata["model_id"])
+        logger.info("Switched '%s' to model '%s'.", self.id, metadata.model_id)
         return True
 
     def fetch(

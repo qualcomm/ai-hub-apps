@@ -15,7 +15,12 @@ from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
 from qai_hub_apps.configs.app_yaml import AppLanguage, AppType, AppUrl
 from qai_hub_apps.configs.manifest import MANIFEST_FILENAME, Manifest, ModelProvenance
 from qai_hub_apps.configs.model_asset import ModelAsset
-from qai_hub_apps.conftest import TEST_DEVICE, TEST_DEVICE_2, make_app_info
+from qai_hub_apps.conftest import (
+    TEST_DEVICE,
+    TEST_DEVICE_2,
+    make_app_info,
+    make_model_asset,
+)
 from qai_hub_apps.errors import (
     AppIncompatibleError,
     AppNotFoundError,
@@ -45,18 +50,14 @@ def _make_export_dir(
 
     Returns the export directory, or — when ``as_zip`` is True — a ``.zip`` of it.
     """
-    import json
     import zipfile
 
-    export = parent / "export"
-    export.mkdir()
-    for name in model_files:
-        (export / name).touch()
-    if with_metadata:
-        metadata: dict = {"model_files": {name: {} for name in model_files}}
-        if model_id is not None:
-            metadata["model_id"] = model_id
-        (export / "metadata.json").write_text(json.dumps(metadata))
+    export = make_model_asset(
+        parent / "export",
+        model_files=model_files,
+        model_id=model_id,
+        with_metadata=with_metadata,
+    )
     if as_zip:
         zip_path = parent / "export.zip"
         with zipfile.ZipFile(zip_path, "w") as zf:
@@ -85,17 +86,15 @@ def _make_fake_download(
     def fake_download(
         url: str, path: Path, extract: bool = False, quiet: bool = False
     ) -> Path:
-        import json
-
         path.mkdir(parents=True, exist_ok=True)
         if "model" in url:
-            for name in (*model_files, *extra_files):
-                (path / name).touch()
-            if with_metadata:
-                metadata: dict = {"model_files": {name: {} for name in model_files}}
-                if model_id is not None:
-                    metadata["model_id"] = model_id
-                (path / "metadata.json").write_text(json.dumps(metadata))
+            make_model_asset(
+                path,
+                model_files=model_files,
+                extra_files=extra_files,
+                model_id=model_id,
+                with_metadata=with_metadata,
+            )
         return path
 
     return fake_download
@@ -442,10 +441,32 @@ def test_fetch_model_asset_success(monkeypatch, tmp_path):
     assert (result / "models" / "renamed_model2.onnx").exists()
     assert (result / "models" / "LICENSE").exists()
     metadata = json.loads((result / "models" / "metadata.json").read_text())
-    assert list(metadata["model_files"].keys()) == [
+    assert [f["filename"] for f in metadata["model_files"]] == [
         "renamed_model1.onnx",
         "renamed_model2.onnx",
     ]
+
+
+def test_fetch_unparseable_metadata_raises(monkeypatch, tmp_path):
+    def bad_download(url, path, extract=False, quiet=False):
+        path.mkdir(parents=True, exist_ok=True)
+        if "model" in url:
+            (path / "metadata.json").write_text("{not json")
+        return path
+
+    monkeypatch.setattr("qai_hub_apps.registry.base.download", bad_download)
+    monkeypatch.setattr("qai_hub_apps.registry.base._is_dev", lambda: False)
+    monkeypatch.setattr(
+        "qai_hub_apps.registry.base.get_asset_url",
+        MagicMock(return_value="https://example.com/model.zip"),
+    )
+    info = make_app_info(
+        url=AppUrl(source="https://example.com/app.zip"),
+        related_models=["test_model"],
+        model_file_dir="models",
+    )
+    with pytest.raises(AppIncompatibleError, match="Could not parse"):
+        App(info).fetch(tmp_path, model_asset=ModelAsset(model_id="test_model"))
 
 
 def test_fetch_model_failure_leaves_no_dest(monkeypatch, tmp_path):
