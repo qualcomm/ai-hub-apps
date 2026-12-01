@@ -10,31 +10,39 @@ Three stages, run in order by name prefix (test_1_, test_2_, test_3_):
   3. Device — submits the built app to QDC, where the device installs the CLI and
               runs `qai-hub-apps test --app-path`
 
-The device always installs a bundled CLI wheel (deps resolved from PyPI, which every QDC
-device can reach) plus the bundled registry. --cli-source selects how the host obtains
-the wheel: source (built from this checkout, the default), s3 (nightly index), or prod
-(PyPI).
+The qai-hub-apps CLI to test is installed once per session into a fresh venv by
+tools/ci/install_cli.{sh,ps1}, per --cli-source (source: editable from this checkout,
+the default; s3: nightly index; prod: PyPI) and --cli-version. Everything about the apps
+comes from it: the test params from its registry, each selected app's info.yaml from the
+source it fetches, and the fetch/build commands. The device installs that same CLI's
+wheel (deps resolved from PyPI, which every QDC device can reach) and registry.
 
 Usage:
   pytest -m device_test --model-selection first --test-stage fetch
   pytest -m device_test --model-selection first --test-stage build
   pytest -m device_test --model-selection first --test-stage all --qdc-token $QDC_API_TOKEN
   pytest -m device_test --model-selection first --test-stage all --qdc-token $QDC_API_TOKEN --cli-source s3 --cli-version <ver>
+  pytest -m device_test --model-selection first --test-stage fetch -k chatapp_android
   pytest -m device_test --model-selection first --test-stage all --qdc-token $QDC_API_TOKEN --device "Arduino VENTUNO Q"
 """
 
 from __future__ import annotations
 
+import functools
+import json
 import os
 import random
 import re
 import subprocess
+import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_fixed
 
 from qai_hub_apps._internal.configs.info_yaml import AppInfoInternal, AppType
+from qai_hub_apps._internal.test.conftest import installed_cli
 from qai_hub_apps.configs.field_types import Device
 
 pytestmark = pytest.mark.device_test
@@ -139,47 +147,78 @@ def _safe_name(model_spec: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", model_spec)
 
 
-def _select_models(app_info: AppInfoInternal, mode: str) -> list[str]:
-    """Return the ``component:model,...`` specs to test *app_info* with.
+def _select_models(app: dict[str, Any], mode: str) -> list[str]:
+    """Return the ``component:model,...`` specs to test *app* with.
 
     ``first`` uses each component's first listed model, ``random`` a random
     combination, and ``all`` every combination of component models.
     """
     # Apps with disable_cli_model_fetch download their model at runtime; the model is
     # never fetched, so yield a single param to avoid redundant fetch/build/device runs.
-    if app_info.disable_cli_model_fetch:
+    if app["disable_cli_model_fetch"]:
         return ["no_model"]
-    combos = list(app_info.supported_models.combinations())
+    specs = app["model_specs"]
     if mode == "first":
-        combos = combos[:1]
-    elif mode == "random":
-        combos = [random.choice(combos)]
-    return [",".join(f"{c}:{ref}" for c, ref in combo.items()) for combo in combos]
+        return specs[:1]
+    if mode == "random":
+        return [random.choice(specs)]
+    return specs
 
 
-def _build_params(model_selection: str) -> list[tuple[AppInfoInternal, str]]:
-    """Build (app_info, model_spec) pairs from the CLI registry.
+def _cli_executable(cli_python: str) -> str:
+    """The ``qai-hub-apps`` executable installed next to *cli_python*."""
+    name = "qai-hub-apps.exe" if os.name == "nt" else "qai-hub-apps"
+    return str(Path(cli_python).parent / name)
 
-    Uses Registry.load() from CLI. For each app in the registry, loads the full AppInfoInternal from
-    the local apps/<id>/info.yaml to access internal fields.
-    """
-    from qai_hub_apps.registry import (
-        Registry,  # lazy import, CLI not required for other tests
-    )
 
-    params: list[tuple[AppInfoInternal, str]] = []
-    for app in Registry.load().apps:
-        app_info, _ = AppInfoInternal.from_app(app.id)
-        params.extend(
-            (app_info, model_spec)
-            for model_spec in _select_models(app_info, model_selection)
+def _registry_apps(cli_python: str) -> list[dict[str, Any]]:
+    """The apps in the CLI's registry, with the fields params need."""
+    # -I keeps the cwd (this package's dir) off sys.path, so the CLI imports only from
+    # its own venv.
+    out = subprocess.run(
+        [
+            cli_python,
+            "-I",
+            "-c",
+            "import json; from qai_hub_apps.registry import Registry; "
+            "print(json.dumps([{'id': a.id, 'model_specs': [','.join(f'{c}:{r}' "
+            "for c, r in combo.items()) for combo in a.supported_models.combinations()], "
+            "'disable_cli_model_fetch': a.disable_cli_model_fetch} "
+            "for a in Registry.load().apps]))",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+    return json.loads(out.strip().splitlines()[-1])
+
+
+@functools.cache
+def _load_app_info(cli_python: str, app_id: str) -> AppInfoInternal:
+    """Fetch *app_id*'s source with the CLI and load its bundled info.yaml."""
+    with tempfile.TemporaryDirectory(prefix=f"qaiha-{app_id}-info-") as out_dir:
+        _run_streamed(
+            [_cli_executable(cli_python), "fetch", app_id, "--output-dir", out_dir]
         )
-    return params
+        return AppInfoInternal.from_app(Path(out_dir) / app_id)[0]
 
 
-def _param_id(val: tuple[AppInfoInternal, str]) -> str:
-    app_info, model_spec = val
-    return f"{app_info.id}-{model_spec}"
+def _build_params(model_selection: str, cli_python: str) -> list[tuple[str, str]]:
+    """Build (app_id, model_spec) pairs from the CLI's registry.
+
+    Only registry fields are needed here, so collection fetches nothing and -k
+    deselects as usual; each selected test loads its app's info.yaml lazily.
+    """
+    return [
+        (app["id"], model_spec)
+        for app in _registry_apps(cli_python)
+        for model_spec in _select_models(app, model_selection)
+    ]
+
+
+def _param_id(val: tuple[str, str]) -> str:
+    app_id, model_spec = val
+    return f"{app_id}-{model_spec}"
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -198,7 +237,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
                 "(choices: first, random, all)"
             )
         return
-    params = _build_params(model_selection)
+    params = _build_params(model_selection, installed_cli(metafunc.config)[0])
     metafunc.parametrize("app_to_test", params, ids=[_param_id(p) for p in params])
 
 
@@ -215,13 +254,15 @@ def built_dirs() -> dict[tuple[str, str], Path]:
 
 
 def test_1_fetch_app(
-    app_to_test: tuple[AppInfoInternal, str],
+    app_to_test: tuple[str, str],
     tmp_path_factory: pytest.TempPathFactory,
     fetched_dirs: dict,
     device_override: str | None,
+    cli_python: str,
 ) -> None:
-    """Fetch app + model via qai-hub-apps CLI."""
-    app_info, model_spec = app_to_test
+    """Fetch app + model via the qai-hub-apps CLI."""
+    app_id, model_spec = app_to_test
+    app_info = _load_app_info(cli_python, app_id)
 
     if app_info.skip_test:
         pytest.skip(app_info.skip_test)
@@ -229,7 +270,7 @@ def test_1_fetch_app(
 
     out_parent = tmp_path_factory.mktemp(f"{app_info.id}__{_safe_name(model_spec)}")
     fetch_cmd = [
-        "qai-hub-apps",
+        _cli_executable(cli_python),
         "fetch",
         app_info.id,
         "--output-dir",
@@ -249,34 +290,35 @@ def test_1_fetch_app(
 
 
 def test_2_build_app(
-    app_to_test: tuple[AppInfoInternal, str],
+    app_to_test: tuple[str, str],
     fetched_dirs: dict,
     built_dirs: dict,
     test_stage: str,
     use_docker: bool,
+    cli_python: str,
 ) -> None:
     """Build the fetched app via the qai-hub-apps CLI."""
-    app_info, model_spec = app_to_test
+    app_id, model_spec = app_to_test
 
     if test_stage == "fetch":
         pytest.skip("--test-stage=fetch; skipping build stage")
 
-    app_dir = fetched_dirs.get((app_info.id, model_spec))
+    app_dir = fetched_dirs.get((app_id, model_spec))
     if app_dir is None:
         pytest.skip("Fetch stage did not succeed or was skipped")
 
     assert app_dir is not None
     # Build in place from the already-fetched dir (--app-path; model already fetched).
-    build_cmd = ["qai-hub-apps", "build", "--app-path", str(app_dir)]
+    build_cmd = [_cli_executable(cli_python), "build", "--app-path", str(app_dir)]
     if not use_docker:
         build_cmd.append("--no-docker")
     _run_build(build_cmd)
 
-    built_dirs[(app_info.id, model_spec)] = app_dir
+    built_dirs[(app_id, model_spec)] = app_dir
 
 
 def test_3_on_device_app(
-    app_to_test: tuple[AppInfoInternal, str],
+    app_to_test: tuple[str, str],
     built_dirs: dict,
     qdc_token: str | None,
     test_stage: str,
@@ -285,9 +327,10 @@ def test_3_on_device_app(
     cli_bundle: tuple[str, str] | None,
     device_override: str | None,
     save_bundle_dir: str | None,
+    cli_python: str,
 ) -> None:
     """Submit app to QDC for on-device execution."""
-    app_info, model_spec = app_to_test
+    app_id, model_spec = app_to_test
 
     if test_stage in ("fetch", "build"):
         pytest.skip(f"--test-stage={test_stage}; skipping on-device stage")
@@ -295,16 +338,17 @@ def test_3_on_device_app(
     if not cli_bundle:
         pytest.fail(
             "On-device tests require a CLI wheel + registry; none was produced (see the "
-            "cli_bundle fixture / --cli-wheel)."
+            "cli_bundle fixture)."
         )
 
-    app_dir = built_dirs.get((app_info.id, model_spec))
+    app_dir = built_dirs.get((app_id, model_spec))
     if app_dir is None:
         pytest.skip("Build stage did not succeed or was skipped")
 
     if not qdc_token:
         pytest.fail("--qdc-token is required for on-device tests")
 
+    app_info = _load_app_info(cli_python, app_id)
     device = _resolve_device(app_info, device_override).reference_device_name
 
     # Windows apps run natively on-device (no Windows container), even though the host

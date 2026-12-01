@@ -95,7 +95,7 @@ def _to_cli_info(info: AppInfoInternal, **updates: object) -> AppInfo:
 # Bump this when a schema change requires a newer CLI to parse the registry correctly.
 # The check is exclusive (cli > min_cli_version), so set this to the last version
 # that does NOT support the new schema.
-MIN_CLI_VERSION = "0.41.0"
+MIN_CLI_VERSION = "0.42.0"
 
 
 def read_cli_version() -> str:

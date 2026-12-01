@@ -130,7 +130,7 @@ def test_make_app_returns_base_app_for_empty_languages():
 def test_registry_version_returns_dev_when_none(tmp_path, monkeypatch):
     monkeypatch.setattr("qai_hub_apps.configs.registry_yaml._is_dev", lambda: True)
     content = """\
-schema_version: '1.1'
+schema_version: '1.3'
 min_cli_version: 0.0.1
 apps: []
 """
@@ -143,7 +143,7 @@ apps: []
 def test_registry_version_returns_string_when_set(tmp_path, monkeypatch):
     monkeypatch.setattr("qai_hub_apps.configs.registry_yaml._is_dev", lambda: True)
     content = """\
-schema_version: '1.1'
+schema_version: '1.3'
 min_cli_version: 0.0.1
 version: '1.2.3'
 apps: []
@@ -653,7 +653,7 @@ def test_fetch_app_deprecated_warns(monkeypatch, tmp_path, caplog):
         deprecation_notice="Use foo instead.",
         url=AppUrl(source="https://example.com/app.zip"),
     )
-    raw = AppRegistry(schema_version="1.1", min_cli_version="0.0.1", apps=[info])
+    raw = AppRegistry(schema_version="1.3", min_cli_version="0.0.1", apps=[info])
     registry = Registry(raw)
     registry.fetch_app("test_app", tmp_path)
 
@@ -833,7 +833,7 @@ def test_fetch_app_unsupported_platform_warns(monkeypatch, tmp_path, caplog):
     from qai_hub_apps.configs.registry_yaml import AppRegistry
 
     info = make_app_info(url=AppUrl(source="https://example.com/app.zip"))
-    raw = AppRegistry(schema_version="1.1", min_cli_version="0.0.1", apps=[info])
+    raw = AppRegistry(schema_version="1.3", min_cli_version="0.0.1", apps=[info])
     registry = Registry(raw)
     registry.fetch_app("test_app", tmp_path)
 

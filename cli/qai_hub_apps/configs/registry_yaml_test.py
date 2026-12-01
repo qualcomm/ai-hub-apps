@@ -16,7 +16,7 @@ from qai_hub_apps.conftest import make_app_info
 
 def _make_registry(**overrides: Any) -> AppRegistry:
     defaults: dict[str, Any] = dict(
-        schema_version="1.1",
+        schema_version="1.3",
         min_cli_version="0.0.1",
         apps=[make_app_info()],
     )
@@ -39,7 +39,7 @@ def test_unique_ids_ok(monkeypatch):
     app_a = make_app_info(id="app_a", name="App A")
     app_b = make_app_info(id="app_b", name="App B")
     registry = AppRegistry(
-        schema_version="1.1", min_cli_version="0.0.1", apps=[app_a, app_b]
+        schema_version="1.3", min_cli_version="0.0.1", apps=[app_a, app_b]
     )
     assert len(registry.apps) == 2
 
@@ -48,7 +48,7 @@ def test_unique_ids_raises_on_duplicate():
     app_a = make_app_info(id="same_id", name="App A")
     app_b = make_app_info(id="same_id", name="App B")
     with pytest.raises(ValidationError, match="same_id"):
-        AppRegistry(schema_version="1.1", min_cli_version="0.0.1", apps=[app_a, app_b])
+        AppRegistry(schema_version="1.3", min_cli_version="0.0.1", apps=[app_a, app_b])
 
 
 def test_no_version_dev_warns(monkeypatch, caplog):

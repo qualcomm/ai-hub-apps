@@ -73,6 +73,9 @@ on:
 
 env:
   VENV_PATH: qaiha-dev
+  # The qai-hub-apps CLI being tested is installed into its own venv.
+  CLI_VENV_PATH: qaiha-cli-test
+  CLI_PYTHON: ${{ github.workspace }}/qaiha-cli-test/bin/python
   PYTHON_VERSION: '3.10'
   PYTHONUNBUFFERED: 1
   QDC_TOKEN: ${{ secrets.QDC_API_TOKEN }}
@@ -87,6 +90,7 @@ jobs:
       android: ${{ steps.list.outputs.android }}
       windows: ${{ steps.list.outputs.windows }}
       imsdk: ${{ steps.list.outputs.imsdk }}
+      cli_version: ${{ steps.cli_version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v7
@@ -101,17 +105,15 @@ jobs:
         run: |
           bash tools/setup_env.sh \
             --python="${{ steps.setup_python.outputs.python-path }}" \
-            --venv="${{ env.VENV_PATH }}" \
-            ${{ inputs.install_source == 'source' && '--with-cli' || '' }}
+            --venv="${{ env.VENV_PATH }}"
 
-      - name: Install CLI from published version
-        if: ${{ inputs.install_source != 'source' }}
+      - name: Install CLI (${{ inputs.install_source }})
         env:
           VERSION: ${{ inputs.version }}
           SOURCE: ${{ inputs.install_source }}
         run: |
-          source ${{ env.VENV_PATH }}/bin/activate
-          bash tools/ci/install_cli.sh --source "$SOURCE" --version "$VERSION"
+          "${{ steps.setup_python.outputs.python-path }}" -m venv "${{ env.CLI_VENV_PATH }}"
+          bash tools/ci/install_cli.sh --source "$SOURCE" --version "$VERSION" --venv "${{ env.CLI_VENV_PATH }}"
 
       - name: Generate test registry (test scope)
         if: ${{ inputs.install_source == 'source' }}
@@ -120,14 +122,22 @@ jobs:
           python -m qai_hub_apps._internal.scripts.generate_registry \
             --output_dir cli/qai_hub_apps/ --scope test
 
+      - id: cli_version
+        name: Record CLI version
+        if: always()
+        run: |
+          VERSION="$("$CLI_PYTHON" -I -c 'from qai_hub_apps import __version__; print(__version__)' 2>/dev/null || echo unknown)"
+          echo "qai-hub-apps CLI: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - id: list
         name: Group apps by type and verify coverage
         run: |
           source ${{ env.VENV_PATH }}/bin/activate
           if [ -n "${{ inputs.app_filter }}" ]; then
-            python tools/ci/list_and_verify_apps.py --only '${{ inputs.app_filter }}' >> $GITHUB_OUTPUT
+            python tools/ci/list_and_verify_apps.py --cli-python "$CLI_PYTHON" --only '${{ inputs.app_filter }}' >> $GITHUB_OUTPUT
           else
-            python tools/ci/list_and_verify_apps.py >> $GITHUB_OUTPUT
+            python tools/ci/list_and_verify_apps.py --cli-python "$CLI_PYTHON" >> $GITHUB_OUTPUT
           fi
 
 
@@ -228,7 +238,7 @@ jobs:
 
   report:
     name: "Build Test Report"
-    needs: [test_ubuntu_apps, test_android_apps, test_windows_apps, test_imsdk_apps]
+    needs: [list_apps, test_ubuntu_apps, test_android_apps, test_windows_apps, test_imsdk_apps]
     if: always()
     runs-on: aihub-apps-ubuntu-2404-ec2
     outputs:
@@ -249,7 +259,9 @@ jobs:
 
       - id: build
         name: Build report
+        env:
+          CLI_VERSION: ${{ needs.list_apps.outputs.cli_version || 'unknown' }}
         run: |
-          python tools/ci/build_test_report.py results/ --output-type markdown >> $GITHUB_STEP_SUMMARY
-          payload=$(python tools/ci/build_test_report.py results/ --output-type json)
+          python tools/ci/build_test_report.py results/ --output-type markdown --cli-version "$CLI_VERSION" >> $GITHUB_STEP_SUMMARY
+          payload=$(python tools/ci/build_test_report.py results/ --output-type json --cli-version "$CLI_VERSION")
           echo "result_payload=$payload" >> $GITHUB_OUTPUT

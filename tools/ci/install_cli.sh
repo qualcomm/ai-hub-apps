@@ -15,9 +15,12 @@
 # With --venv, installs into that venv's python; otherwise
 # installs into the active environment.
 #
+# With --wheel-dir, also leaves the installed version's wheel in that directory:
+# published sources download it and install from it; source builds it from cli/.
+#
 # Usage:
-#   install_cli.sh --source source [--venv <path>]
-#   install_cli.sh --source {s3|staging|prod} --version <version> [--venv <path>]
+#   install_cli.sh --source source [--venv <path>] [--wheel-dir <dir>]
+#   install_cli.sh --source {s3|staging|prod} --version <version> [--venv <path>] [--wheel-dir <dir>]
 # ---------------------------------------------------------------------
 
 set -euo pipefail
@@ -28,6 +31,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 SOURCE=""
 VERSION=""
 VENV=""
+WHEEL_DIR=""
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -37,6 +41,8 @@ while [ $# -gt 0 ]; do
         --version=*) VERSION="${1#--version=}" ;;
         --venv) VENV="$2"; shift ;;
         --venv=*) VENV="${1#--venv=}" ;;
+        --wheel-dir) WHEEL_DIR="$2"; shift ;;
+        --wheel-dir=*) WHEEL_DIR="${1#--wheel-dir=}" ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -64,7 +70,20 @@ pip_install() {
     fi
 }
 
+PYTHON="python"
+[ -n "$VENV" ] && PYTHON="$VENV/bin/python"
+
+if [ -n "$WHEEL_DIR" ]; then
+    mkdir -p "$WHEEL_DIR"
+    WHEEL_DIR="$(cd "$WHEEL_DIR" && pwd)"
+    rm -f "$WHEEL_DIR"/qai_hub_apps-*.whl
+fi
+
 if [ "$SOURCE" = "source" ]; then
+    if [ -n "$WHEEL_DIR" ]; then
+        echo "Building qai-hub-apps wheel from cli/ into $WHEEL_DIR"
+        (cd "$(repo_root)" && "$PYTHON" tools/ci/build_cli_wheel.py "$WHEEL_DIR")
+    fi
     echo "Installing qai-hub-apps (editable) from cli/"
     pip_install -e "$(repo_root)/cli/"
     exit 0
@@ -91,12 +110,31 @@ esac
 
 V="${VERSION#v}"
 echo "Installing qai-hub-apps==$V from $SOURCE ($INDEX_URL)"
-for i in {1..10}; do
-    pip_install \
+# Download the wheel with pip (uv has no download command), then install that exact
+# file; its dependencies resolve from PyPI.
+install_published() {
+    if [ -z "$WHEEL_DIR" ]; then
+        pip_install \
+            --pre \
+            --index-url "$INDEX_URL" \
+            --extra-index-url "https://pypi.org/simple/" \
+            "qai-hub-apps==$V"
+        return
+    fi
+    "$PYTHON" -m pip download \
+        --no-cache-dir \
+        --no-deps \
+        --only-binary=:all: \
         --pre \
         --index-url "$INDEX_URL" \
-        --extra-index-url "https://pypi.org/simple/" \
-        "qai-hub-apps==$V" && break
+        "${PIP_EXTRA_ARGS[@]}" \
+        --dest "$WHEEL_DIR" \
+        "qai-hub-apps==$V" &&
+        pip_install "$WHEEL_DIR"/qai_hub_apps-*.whl
+}
+
+for i in {1..10}; do
+    install_published && break
     echo "Attempt $i failed, retrying in 60s..."
     sleep 60
     if [ "$i" -eq 10 ]; then

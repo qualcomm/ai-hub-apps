@@ -687,19 +687,25 @@ builds *in place* from the already-fetched directory, so no model is re-fetched.
 means the test exercises the exact build path an end user gets. A missing/failed build
 script fails the stage loudly (no silent skip).
 
+**Which CLI is tested.** pytest installs the `qai-hub-apps` CLI to test once per session
+into a fresh venv, via `tools/ci/install_cli.sh` (`.ps1` on Windows) with `--cli-source` /
+`--cli-version`: editable from the checkout for `source`, `qai-hub-apps==<version>` for
+`s3`/`prod`. At collection, that CLI's registry supplies the apps and their models; each selected test then fetches its app (source only) with that
+CLI to read its `info.yaml` for the test device and `skip_test`, and runs `fetch`/`build`
+through it. The CLI version is printed in the pytest summary and in the CI report.
+
 The **on-device** stage runs the app through the CLI, exactly as a user would (rather
 than invoking `test.sh` directly). The device always installs a bundled `qai-hub-apps`
 wheel — never from an index — with dependencies resolved from PyPI, which every QDC
-device can reach. `--cli-source` only selects how the *host* obtains that wheel:
-`source` (the default) builds one from the checkout via `tools/ci/build_cli_wheel.py`,
-`s3` downloads the nightly dev wheel, `prod` downloads the PyPI release. The wheel is
-obtained once per session (the session-scoped `cli_bundle` fixture) and staged into the
-bundle along with the matching `registry.yaml`, passed via `--registry` because the wheel
-ships without one and the device can't fetch it from S3. For `source` that registry is
-whatever `cli/qai_hub_apps/registry.yaml` currently holds in the checkout — production
+device can reach. It is the wheel of the CLI pytest installed: `install_cli.sh
+--wheel-dir` builds it from the checkout (`source`, via `tools/ci/build_cli_wheel.py`) or
+leaves the downloaded one (`s3`/`prod`). The session-scoped `cli_bundle` fixture stages it
+into the bundle along with that CLI's `registry.yaml`, passed via `--registry` because the
+wheel ships without one and the device can't fetch it from S3. For `source` that registry
+is whatever `cli/qai_hub_apps/registry.yaml` currently holds in the checkout — production
 scope as committed, so regenerate it at `--scope test` before a local run (see [Running
-tests locally](#running-tests-locally)); for `s3`/`prod` it's resolved on the host against
-the installed wheel's own version. `qai-hub-apps test` is `run` with an internal `--test` flag: it execs the generated
+tests locally](#running-tests-locally)); for `s3`/`prod` it's the published registry of
+that version. `qai-hub-apps test` is `run` with an internal `--test` flag: it execs the generated
 `launch.*`, which runs the app's `test.sh` / `test.ps1` (Ubuntu/Windows) or the
 `am instrument` instrumentation flow (Android) instead of `run.*`. The device scripts
 (`qdc/device_scripts/run_{linux.sh,windows.ps1,android.py}`) just install the CLI and
@@ -724,13 +730,15 @@ invoke it — `launch.*` owns install-runtime and docker/native execution.
 ### Running tests locally
 
 > [!IMPORTANT]
-> **Regenerate the registry at `--scope test` first.** Test collection is driven by
-> `Registry.load()`, which for an editable install reads the committed
+> **Regenerate the registry at `--scope test` first.** Test collection is driven by the
+> tested CLI's `Registry.load()`. With the default `--cli-source source` that CLI is an
+> editable install of the checkout, so it reads the committed
 > `cli/qai_hub_apps/registry.yaml` — that file is **production** scope, so `unpublished`
 > apps are absent from it and *silently generate no test params*: they are not skipped
 > with a message, they simply never appear. The same file is bundled to the device and
 > passed via `--registry`. CI does this regeneration for you
-> (`test-app.yaml`, `install_source == 'source'`); a local run does not.
+> (`test-app.yaml`, `install_source == 'source'`); a local run does not. (`s3`/`prod` use
+> that version's published registry instead.)
 >
 > ```bash
 > python -m qai_hub_apps._internal.scripts.generate_registry \
@@ -757,15 +765,19 @@ pytest -m device_test --model-selection first --test-stage fetch
 # Stages 1 + 2 — fetch + build (Docker required for Android)
 pytest -m device_test --model-selection first --test-stage build
 
-# All stages — full on-device test (QDC token required). --cli-source defaults to
-# 'source', which builds and bundles a wheel from your branch; use 's3' for the nightly
-# wheel or 'prod' for the PyPI release.
+# All stages — full on-device test (QDC token required). pytest installs the CLI to test
+# per --cli-source: 'source' (default) installs your branch editable and bundles its wheel;
+# 's3' (nightly) or 'prod' (PyPI) install --cli-version <ver>.
 pytest -m device_test --model-selection first --test-stage all \
   --qdc-token $QDC_API_TOKEN
 
 # Test a specific app
 pytest -m device_test --model-selection first --test-stage fetch \
   -k image_classification_android
+
+# Test a published CLI version (installed into a fresh venv by the test session)
+pytest -m device_test --model-selection first --test-stage fetch \
+  --cli-source s3 --cli-version <ver> -k image_classification_android
 
 # Save the uploaded test.zip bundle locally
 pytest -m device_test --model-selection first --test-stage all \
@@ -886,8 +898,8 @@ apps also need a hand-written `run.sh` / `run.ps1` (Android apps do not — see
 ```bash
 cd cli/qai_hub_apps/_internal
 
-# Full on-device test (requires QDC API token). The default --cli-source (source) builds
-# and bundles a wheel from your checkout, so the device runs your branch's CLI.
+# Full on-device test (requires QDC API token). The default --cli-source (source) installs
+# your checkout's CLI and bundles its wheel, so host and device run your branch's CLI.
 pytest -m device_test --model-selection first --test-stage all \
   --qdc-token $QDC_API_TOKEN -vv -s \
   -k <your_app_id>

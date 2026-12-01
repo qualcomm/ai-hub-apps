@@ -8,6 +8,7 @@
 Usage:
   python build_test_report.py <results_dir> --output-type markdown
   python build_test_report.py <results_dir> --output-type json
+  python build_test_report.py <results_dir> --output-type markdown --cli-version <ver>
 
 Output types:
   markdown  — GitHub-flavored markdown table with per-app/model/stage status
@@ -45,9 +46,12 @@ def parse_results(results_dir: str) -> dict[tuple[str, str], dict[str, str]]:
     return matrix
 
 
+def build_header_markdown(cli_version: str) -> str:
+    return f"## 📊 App Test Results\n\n**qai-hub-apps CLI:** `{cli_version}`\n"
+
+
 def build_markdown(matrix: dict[tuple[str, str], dict[str, str]]) -> str:
     lines = [
-        "## 📊 App Test Results\n",
         "| App | Model | Fetch | Build | On-Device |",
         "|-----|-------|-------|-------|-----------|",
     ]
@@ -75,7 +79,7 @@ def build_markdown(matrix: dict[tuple[str, str], dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def build_json(matrix: dict[tuple[str, str], dict[str, str]]) -> str:
+def build_json(matrix: dict[tuple[str, str], dict[str, str]], cli_version: str) -> str:
     rows = []
     counts = {"passed": 0, "failed": 0, "skipped": 0}
     for (app_id, model_id), stages in sorted(matrix.items()):
@@ -95,7 +99,11 @@ def build_json(matrix: dict[tuple[str, str], dict[str, str]]) -> str:
             "build": build,
             "on_device": on_device,
         })
-    payload = {"summary": {**counts, "total": sum(counts.values())}, "results": rows}
+    payload = {
+        "summary": {**counts, "total": sum(counts.values())},
+        "cli_version": cli_version,
+        "results": rows,
+    }
     return json.dumps(payload)
 
 
@@ -108,7 +116,12 @@ def main() -> None:
         choices=["markdown", "json"],
         help="Output format: markdown table or JSON payload",
     )
+    parser.add_argument("--cli-version", default="unknown", help="qai-hub-apps CLI version tested")
     args = parser.parse_args()
+
+    # Shown even without results, so a run that failed early still names the CLI version.
+    if args.output_type == "markdown":
+        print(build_header_markdown(args.cli_version))
 
     matrix = parse_results(args.results_dir)
     if not matrix:
@@ -118,7 +131,7 @@ def main() -> None:
     if args.output_type == "markdown":
         print(build_markdown(matrix))
     else:
-        print(build_json(matrix))
+        print(build_json(matrix, args.cli_version))
 
 
 if __name__ == "__main__":

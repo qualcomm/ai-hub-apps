@@ -1,5 +1,5 @@
 schema_version: '1.3'
-min_cli_version: 0.41.0
+min_cli_version: 0.42.0
 apps:
 - name: Image Colourization
   id: colourization_ubuntu_py

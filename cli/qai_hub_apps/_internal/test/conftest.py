@@ -4,7 +4,17 @@
 # ---------------------------------------------------------------------
 from __future__ import annotations
 
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
 import pytest
+
+from qai_hub_apps._internal.utils.paths import REPOSITORY_ROOT
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -40,20 +50,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--cli-version",
         default=None,
-        help="qai-hub-apps CLI version to install on the QDC device (default: latest)",
+        help="qai-hub-apps CLI version to test (required for s3/prod)",
     )
     parser.addoption(
         "--cli-source",
         default="source",
         choices=["source", "s3", "prod"],
-        help="Where to install the CLI from on the QDC device: source (a wheel built "
-        "from this checkout, default), s3 (nightly index), or prod (PyPI)",
-    )
-    parser.addoption(
-        "--cli-wheel",
-        default=None,
-        help="Prebuilt CLI wheel to install on the device; if omitted, one is built "
-        "(source) or downloaded (s3/prod) per --cli-source",
+        help="Where to install the qai-hub-apps CLI to test from: source (editable from "
+        "this checkout, default), s3 (nightly index), or prod (PyPI)",
     )
     parser.addoption(
         "--save-bundle-dir",
@@ -61,6 +65,92 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Copy the uploaded test.zip bundle to this directory; if omitted, "
         "no bundle is saved",
     )
+
+
+_INSTALLED_CLI = pytest.StashKey[tuple[str, str]]()
+
+
+def _install_cli(source: str, version: str | None) -> tuple[str, str]:
+    root = Path(tempfile.mkdtemp(prefix="qaiha-cli-"))
+    venv, wheel_dir = root / "venv", root / "wheel"
+    subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+    if os.name == "nt":
+        python = venv / "Scripts" / "python.exe"
+        cmd = [
+            shutil.which("pwsh") or "powershell",
+            "-NoProfile",
+            "-File",
+            str(REPOSITORY_ROOT / "tools" / "ci" / "install_cli.ps1"),
+            "-Source",
+            source,
+            "-Venv",
+            str(venv),
+            "-WheelDir",
+            str(wheel_dir),
+        ]
+        cmd += ["-Version", version] if version else []
+    else:
+        python = venv / "bin" / "python"
+        cmd = [
+            "bash",
+            str(REPOSITORY_ROOT / "tools" / "ci" / "install_cli.sh"),
+            "--source",
+            source,
+            "--venv",
+            str(venv),
+            "--wheel-dir",
+            str(wheel_dir),
+        ]
+        cmd += ["--version", version] if version else []
+    subprocess.run(cmd, check=True)
+    (wheel,) = glob.glob(str(wheel_dir / "qai_hub_apps-*.whl"))
+    return str(python), wheel
+
+
+def installed_cli(config: pytest.Config) -> tuple[str, str]:
+    """Install the qai-hub-apps CLI to test into a fresh venv, once per session.
+
+    Uses tools/ci/install_cli.{sh,ps1} with --cli-source/--cli-version. Returns the
+    venv's Python and the installed version's wheel, which the QDC device installs.
+    """
+    if _INSTALLED_CLI not in config.stash:
+        config.stash[_INSTALLED_CLI] = _install_cli(
+            config.getoption("--cli-source"), config.getoption("--cli-version")
+        )
+    return config.stash[_INSTALLED_CLI]
+
+
+def _cli_version_line(cli_python: str) -> str:
+    try:
+        version = subprocess.run(
+            [
+                cli_python,
+                "-I",
+                "-c",
+                "from qai_hub_apps import __version__; print(__version__)",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as e:
+        version = f"unknown ({e})"
+    return f"qai-hub-apps CLI: {version} ({cli_python})"
+
+
+def pytest_terminal_summary(
+    terminalreporter: pytest.TerminalReporter, config: pytest.Config
+) -> None:
+    # Only once collection has installed the CLI; other suites here install none.
+    if _INSTALLED_CLI not in config.stash:
+        return
+    terminalreporter.section("qai-hub-apps CLI")
+    terminalreporter.write_line(_cli_version_line(config.stash[_INSTALLED_CLI][0]))
+
+
+@pytest.fixture(scope="session")
+def cli_python(request: pytest.FixtureRequest) -> str:
+    return installed_cli(request.config)[0]
 
 
 @pytest.fixture(scope="session")
@@ -94,32 +184,36 @@ def cli_version(request: pytest.FixtureRequest) -> str | None:
 
 
 @pytest.fixture(scope="session")
-def cli_source(request: pytest.FixtureRequest) -> str:
-    return request.config.getoption("--cli-source")
-
-
-@pytest.fixture(scope="session")
 def save_bundle_dir(request: pytest.FixtureRequest) -> str | None:
     return request.config.getoption("--save-bundle-dir")
 
 
 @pytest.fixture(scope="session")
 def cli_bundle(
-    request: pytest.FixtureRequest,
-    cli_source: str,
-    cli_version: str | None,
-    test_stage: str,
-    tmp_path_factory: pytest.TempPathFactory,
+    request: pytest.FixtureRequest, test_stage: str
 ) -> tuple[str, str] | None:
-    """The (wheel, registry) the device installs; resolved once per session.
+    """The (wheel, registry) the device installs: the tested CLI's wheel and registry.
 
-    The wheel is built (source) or downloaded (s3/prod); the registry is resolved to
-    match it. Returns None when the on-device stage is skipped.
+    Returns None when the on-device stage is skipped.
     """
     if test_stage in ("fetch", "build"):
         return None
-    from qai_hub_apps._internal.qdc.app_test_job import obtain_cli_bundle
-
-    out_dir = tmp_path_factory.mktemp("cli_wheel")
-    override = request.config.getoption("--cli-wheel")
-    return obtain_cli_bundle(cli_source, cli_version, str(out_dir), wheel=override)
+    cli_python, wheel = installed_cli(request.config)
+    registry = (
+        subprocess.run(
+            [
+                cli_python,
+                "-I",
+                "-c",
+                "from qai_hub_apps import __version__; "
+                "from qai_hub_apps.registry.remote import ensure_registry; "
+                "print(ensure_registry(__version__))",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        .stdout.strip()
+        .splitlines()[-1]
+    )
+    return wheel, registry

@@ -13,17 +13,19 @@ Prints one KEY=JSON_ARRAY line per app type (every AppType value) to stdout:
 
 Exits non-zero if any registry app is not covered by any group.
 
+Apps and their app_type come from the registry of the qai-hub-apps CLI at --cli-python.
+
 Usage:
-  python list_and_verify_apps.py
+  python list_and_verify_apps.py --cli-python qaiha-cli-test/bin/python
   python list_and_verify_apps.py --only chatapp_android,image_classification_android  # no coverage check
 """
 
 import argparse
 import json
+import subprocess
 import sys
 
-from qai_hub_apps.registry import Registry
-from qai_hub_apps._internal.configs.info_yaml import AppInfoInternal, AppType
+from qai_hub_apps._internal.configs.info_yaml import AppType
 
 parser = argparse.ArgumentParser()
 parser.add_argument(
@@ -33,17 +35,40 @@ parser.add_argument(
     help="Comma-separated app IDs to include (e.g. chatapp_android,image_classification_android). "
     "Omit to include all registered apps.",
 )
+parser.add_argument(
+    "--cli-python",
+    default=sys.executable,
+    help="Python of the venv with the qai-hub-apps CLI to test (default: this one).",
+)
 args = parser.parse_args()
 
+# -I keeps this script's dir off sys.path, so the CLI imports only from its own venv.
+cli_out = subprocess.run(
+    [
+        args.cli_python,
+        "-I",
+        "-c",
+        "import json; from qai_hub_apps import __version__; "
+        "from qai_hub_apps.registry import Registry; "
+        "print(json.dumps({'version': __version__, "
+        "'apps': {a.id: a.app_type.value for a in Registry.load().apps}}))",
+    ],
+    check=True,
+    stdout=subprocess.PIPE,
+    text=True,
+).stdout
+cli = json.loads(cli_out.strip().splitlines()[-1])
+print(f"qai-hub-apps CLI: {cli['version']} ({args.cli_python})", file=sys.stderr)
+
 groups: dict[str, list[str]] = {t.value: [] for t in AppType}
-registry = Registry.load()
 all_apps = set()
-for app in registry.apps:
-    all_apps.add(app.id)
-    if args.only and app.id not in args.only:
+for app_id, app_type in cli["apps"].items():
+    all_apps.add(app_id)
+    if args.only and app_id not in args.only:
         continue
-    info, _ = AppInfoInternal.from_app(app.id)
-    groups[info.app_type.value].append(app.id)
+    # An app_type unknown to this checkout is left out, so the coverage check flags it.
+    if app_type in groups:
+        groups[app_type].append(app_id)
 
 if args.only:
     unknown = args.only - all_apps

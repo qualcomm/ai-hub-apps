@@ -52,7 +52,7 @@ def snapshot(request: pytest.FixtureRequest) -> Callable[[str, str], None]:
 
 
 _TWO_APP_REGISTRY = f"""\
-schema_version: '1.1'
+schema_version: '1.3'
 min_cli_version: 0.0.1
 version: {__version__}
 apps:

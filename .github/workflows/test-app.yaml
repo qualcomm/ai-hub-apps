@@ -125,8 +125,6 @@ jobs:
           profile: qaihm
           aws-region: us-west-2
 
-      # install_source=source installs the CLI editable from the checked-out repo
-      # (--with-cli). Otherwise the CLI is installed from a published version below.
       - name: Set up environment (Linux)
         if: ${{ inputs.app_type != 'windows' }}
         run: |
@@ -144,24 +142,6 @@ jobs:
             -Venv "${{ env.VENV_PATH }}" `
             ${{ inputs.install_source == 'source' && '-WithCli' || '' }} `
             -WithQdcSdk
-
-      - name: Install CLI from published version (Linux)
-        if: ${{ inputs.install_source != 'source' && inputs.app_type != 'windows' }}
-        env:
-          VERSION: ${{ inputs.version }}
-          SOURCE: ${{ inputs.install_source }}
-        run: |
-          source ${{ env.VENV_PATH }}/bin/activate
-          bash tools/ci/install_cli.sh --source "$SOURCE" --version "$VERSION"
-
-      - name: Install CLI from published version (Windows)
-        if: ${{ inputs.install_source != 'source' && inputs.app_type == 'windows' }}
-        env:
-          VERSION: ${{ inputs.version }}
-          SOURCE: ${{ inputs.install_source }}
-        run: |
-          . qaiha-dev\Scripts\Activate.ps1
-          . tools/ci/install_cli.ps1 -Source "$env:SOURCE" -Version "$env:VERSION"
 
       # Only needed when the CLI is installed editable from source; a published
       # (non-editable) client fetches the versioned registry from S3 instead.

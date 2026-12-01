@@ -5,10 +5,8 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -23,15 +21,10 @@ from qai_hub_apps._internal.qdc.qdc_jobs import (
     QDCDevice,
     QDCJobs,
 )
-from qai_hub_apps._internal.utils.paths import REPOSITORY_ROOT
 from qai_hub_apps.configs.app_yaml import INFO_FILENAME
 from qai_hub_apps.configs.manifest import MANIFEST_FILENAME
 
 TEXT_LOG_EXTENSIONS = (".log", ".stdout", ".txt", ".json")
-
-# The nightly publishes the CLI wheel to this self-hosted (plain-HTTP) dev index;
-# see tools/ci/install_cli.sh.
-_S3_WHEEL_INDEX_HOST = "qaihub-public-python-wheels.s3-website-us-west-2.amazonaws.com"
 
 
 def _cli_spec(version: str | None) -> str:
@@ -42,125 +35,6 @@ def _cli_spec(version: str | None) -> str:
     needs the S3 wheel index.
     """
     return f"qai-hub-apps=={version.lstrip('v')}" if version else "qai-hub-apps"
-
-
-def _resolve_registry(source: str, wheel_path: str, out_dir: str) -> str:
-    """Resolve the registry.yaml matching a CLI wheel and return its local path.
-
-    The wheel excludes ``registry.yaml``. For a ``source`` build it is the generated
-    test-scope registry already in the checkout. For ``s3``/``prod`` it is fetched from
-    S3 by installing the wheel in a throwaway venv and calling ``ensure_registry`` there
-    (keyed on the installed CLI's own version), then copied next to the wheel.
-    """
-    if source == "source":
-        registry = str(REPOSITORY_ROOT / "cli" / "qai_hub_apps" / "registry.yaml")
-        print(f"[qdc] registry (source): using checkout registry {registry}")
-        return registry
-
-    venv_dir = os.path.join(out_dir, "registry-venv")
-    print(f"[qdc] registry ({source}): installing {wheel_path} into venv {venv_dir}")
-    subprocess.check_call([sys.executable, "-m", "venv", venv_dir])
-    bin_dir = "Scripts" if os.name == "nt" else "bin"
-    venv_python = os.path.join(venv_dir, bin_dir, "python")
-    subprocess.check_call(
-        [venv_python, "-m", "pip", "install", "--no-input", wheel_path]
-    )
-    resolved = subprocess.check_output(
-        [
-            venv_python,
-            "-c",
-            "from qai_hub_apps import __version__; "
-            "from qai_hub_apps.registry.remote import ensure_registry; "
-            "print(__version__); print(ensure_registry(__version__))",
-        ],
-        text=True,
-    )
-    installed_version, registry_src = resolved.strip().splitlines()[-2:]
-    dest = os.path.join(out_dir, "registry.yaml")
-    shutil.copy(registry_src, dest)
-    print(
-        f"[qdc] registry ({source}): installed CLI __version__={installed_version}; "
-        f"ensure_registry -> {registry_src}; copied to {dest}"
-    )
-    return dest
-
-
-def obtain_cli_bundle(
-    source: str, version: str | None, out_dir: str, wheel: str | None = None
-) -> tuple[str, str]:
-    """Provide a qai-hub-apps wheel and its matching registry for the device bundle.
-
-    ``source`` selects where the host gets the wheel when ``wheel`` isn't supplied:
-    ``source`` builds it from this checkout, ``s3`` downloads the nightly wheel from the
-    dev index, ``prod`` downloads the release wheel from PyPI. The registry is resolved
-    by :func:`_resolve_registry`.
-
-    Parameters
-    ----------
-    source
-        One of ``source``, ``s3``, ``prod``.
-    version
-        CLI version to download (ignored for ``source`` and when ``wheel`` is given).
-    out_dir
-        Directory to write the wheel/registry into.
-    wheel
-        A prebuilt wheel to use instead of building/downloading.
-
-    Returns
-    -------
-    tuple[str, str]
-        ``(wheel_path, registry_path)``.
-    """
-    os.makedirs(out_dir, exist_ok=True)
-    if wheel is not None:
-        print(f"[qdc] cli bundle: using provided wheel {wheel} (source={source})")
-        return wheel, _resolve_registry(source, wheel, out_dir)
-
-    print(
-        f"[qdc] cli bundle: obtaining wheel (source={source}, "
-        f"version={version or 'latest'}) into {out_dir}"
-    )
-    if source == "source":
-        built = subprocess.check_output(
-            [
-                sys.executable,
-                str(REPOSITORY_ROOT / "tools" / "ci" / "build_cli_wheel.py"),
-                out_dir,
-            ],
-            cwd=REPOSITORY_ROOT,
-            text=True,
-        ).strip()
-        print(f"[qdc] cli bundle: wheel ready {built}")
-        return built, _resolve_registry(source, built, out_dir)
-    spec = f"qai-hub-apps=={version.lstrip('v')}" if version else "qai-hub-apps"
-    cmd = [
-        sys.executable,
-        "-m",
-        "pip",
-        "download",
-        "--no-deps",
-        "--only-binary=:all:",
-        "--dest",
-        out_dir,
-    ]
-    if source == "s3":
-        cmd += [
-            "--pre",
-            "--index-url",
-            f"http://{_S3_WHEEL_INDEX_HOST}/",
-            "--extra-index-url",
-            "https://pypi.org/simple/",
-            "--trusted-host",
-            _S3_WHEEL_INDEX_HOST,
-        ]
-    cmd.append(spec)
-    subprocess.check_call(cmd)
-
-    wheels = glob.glob(os.path.join(out_dir, "qai_hub_apps-*.whl"))
-    if not wheels:
-        raise RuntimeError(f"No qai-hub-apps wheel produced in {out_dir}")
-    print(f"[qdc] cli bundle: wheel ready {wheels[0]}")
-    return wheels[0], _resolve_registry(source, wheels[0], out_dir)
 
 
 def create_zip(zip_path: str, source_dir: str | os.PathLike) -> None:
@@ -729,18 +603,17 @@ if __name__ == "__main__":
         help="qai-hub-apps CLI version to install on the device (default: latest).",
     )
     parser.add_argument(
-        "--cli-source",
-        type=str,
-        default="source",
-        choices=["source", "s3", "prod"],
-        help="Where to install the CLI from on the device: source (bundled --cli-wheel, "
-        "default), s3 (nightly index), or prod (PyPI).",
-    )
-    parser.add_argument(
         "--cli-wheel",
         type=str,
-        default=None,
-        help="Local CLI wheel to bundle and install; obtained per --cli-source if omitted.",
+        required=True,
+        help="CLI wheel to bundle and install on the device (e.g. from "
+        "tools/ci/install_cli.sh --wheel-dir).",
+    )
+    parser.add_argument(
+        "--registry",
+        type=str,
+        required=True,
+        help="registry.yaml matching --cli-wheel, passed to the device CLI.",
     )
     parser.add_argument(
         "--job-name",
@@ -771,20 +644,16 @@ if __name__ == "__main__":
             f"app-dir '{args.app_dir}' does not exist or is not a directory."
         )
 
-    with tempfile.TemporaryDirectory() as wheel_dir:
-        cli_wheel, registry_path = obtain_cli_bundle(
-            args.cli_source, args.cli_version, wheel_dir, wheel=args.cli_wheel
-        )
-        success = submit_app_bundle_to_qdc_device(
-            api_token=args.api_token,
-            device=args.device,
-            app_dir=args.app_dir,
-            model_spec=args.model_spec,
-            job_name=args.job_name,
-            use_docker=args.docker,
-            cli_version=args.cli_version,
-            cli_wheel=cli_wheel,
-            registry_path=registry_path,
-            save_bundle_dir=args.save_bundle,
-        )
+    success = submit_app_bundle_to_qdc_device(
+        api_token=args.api_token,
+        device=args.device,
+        app_dir=args.app_dir,
+        model_spec=args.model_spec,
+        job_name=args.job_name,
+        use_docker=args.docker,
+        cli_version=args.cli_version,
+        cli_wheel=args.cli_wheel,
+        registry_path=args.registry,
+        save_bundle_dir=args.save_bundle,
+    )
     raise SystemExit(0 if success else 1)

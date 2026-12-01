@@ -17,9 +17,11 @@ from qai_hub_apps.configs.base_config import BaseConfig
 # key is schema version and value is a pip constraint for installation recommendation
 SCHEMA_CLI_SUPPORT_MAP: dict[str, str] = {
     "1.0": "qai-hub-apps<0.30.0",
+    "1.1": "qai-hub-apps<=0.42.0",
+    "1.2": "qai-hub-apps<=0.42.0",
 }
 
-MIN_SUPPORTED_SCHEMA_VERSION = Version("1.1")
+MIN_SUPPORTED_SCHEMA_VERSION = Version("1.3")
 
 logger = logging.getLogger(__name__)
 
