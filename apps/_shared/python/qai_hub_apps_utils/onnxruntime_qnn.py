@@ -36,9 +36,6 @@ try:
 except ImportError:
     qnn = None  # classic EP (onnxruntime-qnn < 2.0.0): QNN is built into `ort` itself
 
-if os.environ.get("ORT_LOG_LEVEL"):
-    ort.set_default_logger_severity(int(os.environ["ORT_LOG_LEVEL"]))
-
 # EP options mirroring qai_hub_models' aihub_defaults() for the QNN EP.
 _QNN_PROVIDER_OPTIONS: dict[str, str] = {
     "enable_htp_fp16_precision": "1",
@@ -79,6 +76,9 @@ def open_qnn_session(model_path: str) -> ort.InferenceSession:
         An initialized ONNX Runtime session using the QNN Execution Provider,
         backed by the QNN backend bundled with the installed onnxruntime-qnn.
     """
+    if os.environ.get("ORT_LOG_LEVEL"):
+        ort.set_default_logger_severity(int(os.environ["ORT_LOG_LEVEL"]))
+
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
@@ -121,7 +121,8 @@ class OnnxQNNModel:
     whose uint8/uint16 boundary tensors are wrapped in DequantizeLinear (inputs) /
     QuantizeLinear (outputs) nodes, float inputs are quantized and outputs are
     dequantized to float32 with the scale/zero_point read from those nodes; apps
-    with such models must list ``onnx`` in their requirements.txt.
+    with such models must list ``onnx`` in their requirements.txt. Integer
+    tensors without those nodes are passed through as raw integers.
 
     Parameters
     ----------
@@ -181,7 +182,8 @@ class OnnxQNNModel:
         Raises
         ------
         ValueError
-            If the inputs don't match the graph's inputs.
+            If the inputs don't match the graph's inputs, or float data is passed
+            to an integer input that has no quantization params.
         """
         if args and kwargs:
             raise ValueError("Pass inputs either positionally or by name, not both.")
@@ -204,6 +206,14 @@ class OnnxQNNModel:
                 info = np.iinfo(dtype)
                 feed[name] = np.clip(q, info.min, info.max).astype(dtype)
             else:
+                if np.issubdtype(dtype, np.integer) and np.issubdtype(
+                    arg.dtype, np.floating
+                ):
+                    raise ValueError(
+                        f"Input '{name}' is {np.dtype(dtype).name} with no "
+                        f"quantization params, but got a {arg.dtype} array; pass "
+                        "integer data."
+                    )
                 feed[name] = arg.astype(dtype, copy=False)
 
         outputs = self.session.run(self.output_names, feed)
@@ -238,15 +248,26 @@ def _extract_qdq_params(
         init.name: numpy_helper.to_array(init) for init in graph.initializer
     }
 
+    def qdq_params(node: onnx.NodeProto) -> tuple[float, int]:
+        def initializer(tensor: str) -> np.ndarray:
+            if tensor not in initializers:
+                raise ValueError(
+                    f"{model_path}: {node.op_type} node '{node.name}' reads "
+                    f"'{tensor}', which is not a graph initializer; only "
+                    "initializer scale/zero_point tensors are supported."
+                )
+            return initializers[tensor]
+
+        scale = float(initializer(node.input[1]))
+        has_zero_point = len(node.input) > 2 and node.input[2]
+        zero_point = int(initializer(node.input[2])) if has_zero_point else 0
+        return scale, zero_point
+
     input_qdq: dict[str, tuple[float, int]] = {}
     output_qdq: dict[str, tuple[float, int]] = {}
     for node in graph.node:
         if node.op_type == "DequantizeLinear" and node.input[0] in input_names:
-            scale = float(initializers[node.input[1]])
-            zero_point = int(initializers[node.input[2]]) if len(node.input) > 2 else 0
-            input_qdq[node.input[0]] = (scale, zero_point)
+            input_qdq[node.input[0]] = qdq_params(node)
         elif node.op_type == "QuantizeLinear" and node.output[0] in output_names:
-            scale = float(initializers[node.input[1]])
-            zero_point = int(initializers[node.input[2]]) if len(node.input) > 2 else 0
-            output_qdq[node.output[0]] = (scale, zero_point)
+            output_qdq[node.output[0]] = qdq_params(node)
     return input_qdq, output_qdq
