@@ -18,9 +18,11 @@
 # With --wheel-dir, also leaves the installed version's wheel in that directory:
 # published sources download it and install from it; source builds it from cli/.
 #
+# With --extras (e.g. dev), also installs those optional dependency groups.
+#
 # Usage:
-#   install_cli.sh --source source [--venv <path>] [--wheel-dir <dir>]
-#   install_cli.sh --source {s3|staging|prod} --version <version> [--venv <path>] [--wheel-dir <dir>]
+#   install_cli.sh --source source [--venv <path>] [--wheel-dir <dir>] [--extras <extras>]
+#   install_cli.sh --source {s3|staging|prod} --version <version> [--venv <path>] [--wheel-dir <dir>] [--extras <extras>]
 # ---------------------------------------------------------------------
 
 set -euo pipefail
@@ -32,6 +34,7 @@ SOURCE=""
 VERSION=""
 VENV=""
 WHEEL_DIR=""
+EXTRAS=""
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -43,6 +46,8 @@ while [ $# -gt 0 ]; do
         --venv=*) VENV="${1#--venv=}" ;;
         --wheel-dir) WHEEL_DIR="$2"; shift ;;
         --wheel-dir=*) WHEEL_DIR="${1#--wheel-dir=}" ;;
+        --extras) EXTRAS="$2"; shift ;;
+        --extras=*) EXTRAS="${1#--extras=}" ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -70,6 +75,9 @@ pip_install() {
     fi
 }
 
+EXTRAS_SUFFIX=""
+[ -n "$EXTRAS" ] && EXTRAS_SUFFIX="[$EXTRAS]"
+
 PYTHON="python"
 [ -n "$VENV" ] && PYTHON="$VENV/bin/python"
 
@@ -85,7 +93,7 @@ if [ "$SOURCE" = "source" ]; then
         (cd "$(repo_root)" && "$PYTHON" tools/ci/build_cli_wheel.py "$WHEEL_DIR")
     fi
     echo "Installing qai-hub-apps (editable) from cli/"
-    pip_install -e "$(repo_root)/cli/"
+    pip_install -e "$(repo_root)/cli/$EXTRAS_SUFFIX"
     exit 0
 fi
 
@@ -118,7 +126,7 @@ install_published() {
             --pre \
             --index-url "$INDEX_URL" \
             --extra-index-url "https://pypi.org/simple/" \
-            "qai-hub-apps==$V"
+            "qai-hub-apps$EXTRAS_SUFFIX==$V"
         return
     fi
     "$PYTHON" -m pip download \
@@ -129,8 +137,9 @@ install_published() {
         --index-url "$INDEX_URL" \
         "${PIP_EXTRA_ARGS[@]}" \
         --dest "$WHEEL_DIR" \
-        "qai-hub-apps==$V" &&
-        pip_install "$WHEEL_DIR"/qai_hub_apps-*.whl
+        "qai-hub-apps==$V" || return
+    local wheels=("$WHEEL_DIR"/qai_hub_apps-*.whl)
+    pip_install "${wheels[0]}$EXTRAS_SUFFIX"
 }
 
 for i in {1..10}; do

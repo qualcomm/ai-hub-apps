@@ -1,5 +1,5 @@
-onnxruntime==1.24.4
-onnxruntime-qnn==2.3.0
+onnxruntime==1.29.0
+onnxruntime-qnn==2.8.0
 numpy==2.4.6
 scipy==1.17.1
 sounddevice==0.5.5

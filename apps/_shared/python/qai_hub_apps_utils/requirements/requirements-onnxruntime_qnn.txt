@@ -1,1 +1,2 @@
-onnxruntime-qnn
+onnxruntime==1.29.0
+onnxruntime-qnn==2.8.0

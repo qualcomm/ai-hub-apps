@@ -15,15 +15,18 @@
 # With -WheelDir, also leaves the installed version's wheel in that directory:
 # published sources download it and install from it; source builds it from cli/.
 #
+# With -Extras (e.g. dev), also installs those optional dependency groups.
+#
 # Usage:
-#   . install_cli.ps1 -Source source [-Venv <path>] [-WheelDir <dir>]
-#   . install_cli.ps1 -Source {s3|staging|prod} -Version <version> [-Venv <path>] [-WheelDir <dir>]
+#   . install_cli.ps1 -Source source [-Venv <path>] [-WheelDir <dir>] [-Extras <extras>]
+#   . install_cli.ps1 -Source {s3|staging|prod} -Version <version> [-Venv <path>] [-WheelDir <dir>] [-Extras <extras>]
 
 param(
     [Parameter(Mandatory = $true)][ValidateSet("source", "s3", "staging", "prod")][string]$Source,
     [string]$Version = "",
     [string]$Venv = "",
-    [string]$WheelDir = ""
+    [string]$WheelDir = "",
+    [string]$Extras = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +49,8 @@ function Invoke-PipInstall {
     }
 }
 
+$ExtrasSuffix = if ($Extras -ne "") { "[$Extras]" } else { "" }
+
 $Python = if ($Venv -ne "") { "$Venv\Scripts\python.exe" } else { "python" }
 
 if ($WheelDir -ne "") {
@@ -62,7 +67,7 @@ if ($Source -eq "source") {
         if ($LASTEXITCODE -ne 0) { throw "Failed to build the qai-hub-apps wheel" }
     }
     Write-Host "Installing qai-hub-apps (editable) from cli/"
-    Invoke-PipInstall -e "$(Get-RepoRoot)\cli\"
+    Invoke-PipInstall -e "$(Get-RepoRoot)\cli\$ExtrasSuffix"
     return
 }
 
@@ -86,13 +91,14 @@ Write-Host "Installing qai-hub-apps==$v from $Source ($IndexUrl)"
 # file; its dependencies resolve from PyPI.
 function Install-Published {
     if ($WheelDir -eq "") {
-        Invoke-PipInstall --pre --index-url $IndexUrl --extra-index-url "https://pypi.org/simple/" "qai-hub-apps==$v"
+        Invoke-PipInstall --pre --index-url $IndexUrl --extra-index-url "https://pypi.org/simple/" "qai-hub-apps$ExtrasSuffix==$v"
         return
     }
     & $Python -m pip download --no-cache-dir --no-deps --only-binary=:all: --pre `
         --index-url $IndexUrl @PipExtraArgs --dest $WheelDir "qai-hub-apps==$v"
     if ($LASTEXITCODE -ne 0) { return }
-    Invoke-PipInstall (Get-ChildItem "$WheelDir\qai_hub_apps-*.whl" | Select-Object -First 1).FullName
+    $wheel = (Get-ChildItem "$WheelDir\qai_hub_apps-*.whl" | Select-Object -First 1).FullName
+    Invoke-PipInstall "$wheel$ExtrasSuffix"
 }
 
 for ($i = 1; $i -le 10; $i++) {

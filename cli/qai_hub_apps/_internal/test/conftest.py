@@ -87,6 +87,8 @@ def _install_cli(source: str, version: str | None) -> tuple[str, str]:
             str(venv),
             "-WheelDir",
             str(wheel_dir),
+            "-Extras",
+            "dev",
         ]
         cmd += ["-Version", version] if version else []
     else:
@@ -100,6 +102,8 @@ def _install_cli(source: str, version: str | None) -> tuple[str, str]:
             str(venv),
             "--wheel-dir",
             str(wheel_dir),
+            "--extras",
+            "dev",
         ]
         cmd += ["--version", version] if version else []
     subprocess.run(cmd, check=True)
@@ -110,8 +114,9 @@ def _install_cli(source: str, version: str | None) -> tuple[str, str]:
 def installed_cli(config: pytest.Config) -> tuple[str, str]:
     """Install the qai-hub-apps CLI to test into a fresh venv, once per session.
 
-    Uses tools/ci/install_cli.{sh,ps1} with --cli-source/--cli-version. Returns the
-    venv's Python and the installed version's wheel, which the QDC device installs.
+    Uses tools/ci/install_cli.{sh,ps1} with --cli-source/--cli-version and the dev
+    extra. Returns the venv's Python and the installed version's wheel, which the QDC
+    device installs.
     """
     if _INSTALLED_CLI not in config.stash:
         config.stash[_INSTALLED_CLI] = _install_cli(
