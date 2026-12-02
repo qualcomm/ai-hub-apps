@@ -6,7 +6,7 @@
 
 A real transformers config/tokenizer/feature-extractor drives the loop; the
 encoder/decoder run via ONNX Runtime's QNN Execution Provider (see
-qai_hub_apps_utils.onnxruntime_qnn.open_qnn_session). Supports any Whisper model
+qai_hub_apps_utils.onnxruntime_qnn.OnnxQNNModel). Supports any Whisper model
 variant available on HuggingFace.
 """
 
@@ -16,9 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-import onnxruntime as ort
 import sounddevice as sd
-from qai_hub_apps_utils.onnxruntime_qnn import open_qnn_session
+from qai_hub_apps_utils.onnxruntime_qnn import OnnxQNNModel
 from scipy.signal import resample_poly
 from transformers import WhisperConfig, WhisperFeatureExtractor, WhisperTokenizer
 
@@ -27,40 +26,13 @@ CHUNK_LENGTH = 30
 MEAN_DECODE_LEN = 200
 MASK_NEG = -100.0
 
-_ORT_TYPE_TO_NP_DTYPE: dict[str, type] = {
-    "tensor(float)": np.float32,
-    "tensor(float16)": np.float16,
-    "tensor(double)": np.float64,
-    "tensor(int32)": np.int32,
-    "tensor(int64)": np.int64,
-    "tensor(uint16)": np.uint16,
-    "tensor(uint8)": np.uint8,
-}
-
-
-def _run_onnx(
-    session: ort.InferenceSession, *args: np.ndarray
-) -> tuple[np.ndarray, ...]:
-    """Run ``session`` on positional arrays (in the graph's input order).
-
-    Each input is cast to the graph's declared dtype; all outputs are returned
-    as a tuple in declared order.
-    """
-    inputs = session.get_inputs()
-    feed: dict[str, np.ndarray] = {
-        i.name: arg.astype(_ORT_TYPE_TO_NP_DTYPE[i.type], copy=False)
-        for i, arg in zip(inputs, args, strict=False)
-    }
-    output_names = [o.name for o in session.get_outputs()]
-    return tuple(session.run(output_names, feed))
-
 
 @dataclass
 class WhisperModel:
     """The loaded Whisper encoder/decoder QNN sessions plus config/tokenizer state."""
 
-    encoder: ort.InferenceSession
-    decoder: ort.InferenceSession
+    encoder: OnnxQNNModel
+    decoder: OnnxQNNModel
     config: WhisperConfig
     tokenizer: WhisperTokenizer
     feature_extractor: WhisperFeatureExtractor
@@ -93,8 +65,8 @@ def load_model(
     config.tie_word_embeddings = False
     tokenizer = WhisperTokenizer.from_pretrained(hf_model_id)
     return WhisperModel(
-        encoder=open_qnn_session(encoder_path),
-        decoder=open_qnn_session(decoder_path),
+        encoder=OnnxQNNModel(encoder_path),
+        decoder=OnnxQNNModel(decoder_path),
         config=config,
         tokenizer=tokenizer,
         feature_extractor=WhisperFeatureExtractor.from_pretrained(hf_model_id),
@@ -184,12 +156,9 @@ class WhisperApp:
             audio, sampling_rate=SAMPLE_RATE, return_tensors="np"
         )["input_features"]
 
-        # Encoder returns a flat tuple (k0, v0, k1, v1, ...) of cross-attention kv cache.
-        kv_cache_cross_flat = _run_onnx(self.model.encoder, input_features)
-        kv_cache_cross = tuple(
-            kv_cache_cross_flat[i : i + 2]
-            for i in range(0, len(kv_cache_cross_flat), 2)
-        )
+        # Cross-attention kv cache, named as the decoder's inputs
+        # ({k,v}_cache_cross_{layer}).
+        kv_cache_cross = self.model.encoder(input_features=input_features)
 
         sot = config.decoder_start_token_id
         num_decoder_blocks = config.decoder_layers
@@ -227,34 +196,34 @@ class WhisperApp:
             ),
             dtype=np.float32,
         )
-        kv_cache_self: tuple[tuple[np.ndarray, ...], ...] = tuple(
-            (k_cache_self, v_cache_self) for _ in range(num_decoder_blocks)
-        )
+        # Self-attention kv cache names, without the decoder's _in/_out suffix.
+        kv_cache_self_names = [
+            f"{kv}_cache_self_{layer}"
+            for layer in range(num_decoder_blocks)
+            for kv in ("k", "v")
+        ]
+        kv_cache_self = {
+            f"{name}_in": k_cache_self if name.startswith("k") else v_cache_self
+            for name in kv_cache_self_names
+        }
 
         for n in range(MEAN_DECODE_LEN - 1):
             input_ids = output_ids[:, n : n + 1].astype(np.int32)
 
             attention_mask[:, :, :, MEAN_DECODE_LEN - n - 1] = 0.0
 
-            flattened_kv_cache_self = tuple(
-                item for sublist in kv_cache_self for item in sublist
+            decoder_output = self.model.decoder(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                position_ids=position_ids,
+                **kv_cache_self,
+                **kv_cache_cross,
             )
-            flattened_kv_cache_cross = tuple(
-                item for sublist in kv_cache_cross for item in sublist
-            )
-
-            decoder_output = _run_onnx(
-                self.model.decoder,
-                input_ids,
-                attention_mask,
-                *flattened_kv_cache_self,
-                *flattened_kv_cache_cross,
-                position_ids,
-            )
-            logits = decoder_output[0]
-            kv_cache_self = tuple(
-                decoder_output[i : i + 2] for i in range(1, len(decoder_output), 2)
-            )
+            logits = decoder_output["logits"]
+            kv_cache_self = {
+                f"{name}_in": decoder_output[f"{name}_out"]
+                for name in kv_cache_self_names
+            }
 
             output_logits.append(logits)
 

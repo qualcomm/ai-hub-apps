@@ -13,25 +13,20 @@ Usage:
 """
 
 import argparse
-import os
 
 import numpy as np
-import onnxruntime
 from PIL import Image
+from qai_hub_apps_utils.onnxruntime_qnn import OnnxQNNModel
 from transformers import CLIPTokenizer
 from utils.image_display import display_or_save_image, to_uint8
-from utils.qnn_model import QuantizedModel, load_quantized_model, run_quantized
 from utils.scheduler import EulerScheduler
-
-if os.environ.get("ORT_LOG_LEVEL"):
-    onnxruntime.set_default_logger_severity(int(os.environ["ORT_LOG_LEVEL"]))
 
 HF_REPO = "sd2-community/stable-diffusion-2-1"
 OUT_H, OUT_W = 512, 512
 
 
 def encode_text_prompt(
-    text_encoder: QuantizedModel, tokenizer: CLIPTokenizer, prompt: str
+    text_encoder: OnnxQNNModel, tokenizer: CLIPTokenizer, prompt: str
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the conditional and unconditional (empty-prompt) text embeddings."""
     text_input = tokenizer(
@@ -49,15 +44,15 @@ def encode_text_prompt(
     )
 
     print(f"\nExtracting embeddings (inference on TextEncoder)\n{'-' * 50}")
-    cond_embeddings = run_quantized(text_encoder, text_input.input_ids.astype(np.int32))
-    uncond_embeddings = run_quantized(
-        text_encoder, uncond_input.input_ids.astype(np.int32)
-    )
+    (cond_embeddings,) = text_encoder(text_input.input_ids.astype(np.int32)).values()
+    (uncond_embeddings,) = text_encoder(
+        uncond_input.input_ids.astype(np.int32)
+    ).values()
     return cond_embeddings, uncond_embeddings
 
 
 def run_diffusion_steps(
-    unet: QuantizedModel,
+    unet: OnnxQNNModel,
     cond_embeddings: np.ndarray,
     uncond_embeddings: np.ndarray,
     num_steps: int,
@@ -84,8 +79,8 @@ def run_diffusion_steps(
         latent_input = scheduler.scale_model_input(latents, i).astype(np.float32)
         latent_input = np.transpose(latent_input, (0, 2, 3, 1))
 
-        noise_cond = run_quantized(unet, latent_input, time_input, cond_embeddings)
-        noise_uncond = run_quantized(unet, latent_input, time_input, uncond_embeddings)
+        (noise_cond,) = unet(latent_input, time_input, cond_embeddings).values()
+        (noise_uncond,) = unet(latent_input, time_input, uncond_embeddings).values()
         noise_pred = noise_uncond + guidance_scale * (noise_cond - noise_uncond)
 
         noise_pred = np.transpose(noise_pred, (0, 3, 1, 2))
@@ -95,9 +90,9 @@ def run_diffusion_steps(
 
 
 def generate_image(
-    text_encoder: QuantizedModel,
-    unet: QuantizedModel,
-    vae_decoder: QuantizedModel,
+    text_encoder: OnnxQNNModel,
+    unet: OnnxQNNModel,
+    vae_decoder: OnnxQNNModel,
     tokenizer: CLIPTokenizer,
     prompt: str,
     num_steps: int,
@@ -112,7 +107,8 @@ def generate_image(
         unet, cond_embeddings, uncond_embeddings, num_steps, seed, guidance_scale
     )
     latents = np.transpose(latents, (0, 2, 3, 1))  # channel-last for the VAE
-    return run_quantized(vae_decoder, latents)
+    (image,) = vae_decoder(latents).values()
+    return image
 
 
 def main() -> None:
@@ -179,9 +175,9 @@ def main() -> None:
             )
 
     print("Loading models and tokenizer...")
-    text_encoder = load_quantized_model(args.text_encoder)
-    unet = load_quantized_model(args.unet)
-    vae_decoder = load_quantized_model(args.vae_decoder)
+    text_encoder = OnnxQNNModel(args.text_encoder)
+    unet = OnnxQNNModel(args.unet)
+    vae_decoder = OnnxQNNModel(args.vae_decoder)
     tokenizer = CLIPTokenizer.from_pretrained(HF_REPO, subfolder="tokenizer")
 
     print("Generating image...")

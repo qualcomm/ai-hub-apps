@@ -14,10 +14,7 @@ Supports both onnxruntime-qnn release lines:
   the ``providers=`` argument.
 
 Either way, the QNN backend libraries are bundled with the installed package, so
-no external QAIRT SDK install is required. This mirrors how ``qai_hub_models``
-creates its sessions -- no DLL search path or ``ADSP_LIBRARY_PATH`` is set,
-and the backend is never pointed at a separately installed QAIRT (which would risk
-a version mismatch against the bundled runtime).
+no external QAIRT SDK install is required.
 
 Precompiled ``*.onnx`` exports (``runtime: precompiled_qnn_onnx``) apps embed a QAIRT/QNN
 version at export time via their EPContext wrapper. The installed onnxruntime-qnn's bundled
@@ -29,13 +26,18 @@ a recent release if new exports start failing to load or pin qaihm_version for t
 from __future__ import annotations
 
 import functools
+import os
 
+import numpy as np
 import onnxruntime as ort
 
 try:
     import onnxruntime_qnn as qnn  # plugin EP (onnxruntime-qnn >= 2.0.0)
 except ImportError:
     qnn = None  # classic EP (onnxruntime-qnn < 2.0.0): QNN is built into `ort` itself
+
+if os.environ.get("ORT_LOG_LEVEL"):
+    ort.set_default_logger_severity(int(os.environ["ORT_LOG_LEVEL"]))
 
 # EP options mirroring qai_hub_models' aihub_defaults() for the QNN EP.
 _QNN_PROVIDER_OPTIONS: dict[str, str] = {
@@ -93,3 +95,158 @@ def open_qnn_session(model_path: str) -> ort.InferenceSession:
         providers=["QNNExecutionProvider"],
         provider_options=[{**_QNN_PROVIDER_OPTIONS, "backend_path": "QnnHtp.dll"}],
     )
+
+
+_ORT_TYPE_TO_NP_DTYPE: dict[str, type] = {
+    "tensor(float)": np.float32,
+    "tensor(float16)": np.float16,
+    "tensor(double)": np.float64,
+    "tensor(int32)": np.int32,
+    "tensor(int64)": np.int64,
+    "tensor(uint16)": np.uint16,
+    "tensor(uint8)": np.uint8,
+}
+
+# Boundary types that may carry quantized values, recovered from QDQ nodes.
+_QUANTIZED_ORT_TYPES = {"tensor(uint8)", "tensor(uint16)"}
+
+
+class OnnxQNNModel:
+    """An ONNX model on the QNN Execution Provider, called like a function.
+
+    ``model(*inputs)`` (graph input order) or ``model(**inputs)`` (by input name)
+    runs the model on numpy arrays and returns the outputs keyed by output name;
+    ``model.run`` is the same.
+    Each input is cast to the graph's declared dtype. For AI-Hub-exported graphs
+    whose uint8/uint16 boundary tensors are wrapped in DequantizeLinear (inputs) /
+    QuantizeLinear (outputs) nodes, float inputs are quantized and outputs are
+    dequantized to float32 with the scale/zero_point read from those nodes; apps
+    with such models must list ``onnx`` in their requirements.txt.
+
+    Parameters
+    ----------
+    model_path
+        Path to the ONNX model.
+    """
+
+    def __init__(self, model_path: str | os.PathLike[str]) -> None:
+        model_path = os.fspath(model_path)
+        self.session = open_qnn_session(model_path)
+        inputs = self.session.get_inputs()
+        outputs = self.session.get_outputs()
+        self.input_names = [i.name for i in inputs]
+        self.input_dtypes = [_ORT_TYPE_TO_NP_DTYPE[i.type] for i in inputs]
+        self.output_names = [o.name for o in outputs]
+        self.input_qdq: dict[str, tuple[float, int]] = {}
+        self.output_qdq: dict[str, tuple[float, int]] = {}
+        if any(t.type in _QUANTIZED_ORT_TYPES for t in [*inputs, *outputs]):
+            self.input_qdq, self.output_qdq = _extract_qdq_params(
+                model_path, self.input_names, self.output_names
+            )
+
+    def __call__(
+        self, *args: np.ndarray, **kwargs: np.ndarray
+    ) -> dict[str, np.ndarray]:
+        """Run the model; see :meth:`run`.
+
+        Parameters
+        ----------
+        *args
+            Input arrays, one per graph input, in declared order.
+        **kwargs
+            Input arrays by graph input name, instead of ``args``.
+
+        Returns
+        -------
+        dict[str, np.ndarray]
+            Output arrays by graph output name, in declared order.
+        """
+        return self.run(*args, **kwargs)
+
+    def run(self, *args: np.ndarray, **kwargs: np.ndarray) -> dict[str, np.ndarray]:
+        """Run the model.
+
+        Parameters
+        ----------
+        *args
+            Input arrays, one per graph input, in declared order.
+        **kwargs
+            Input arrays by graph input name, instead of ``args``.
+
+        Returns
+        -------
+        dict[str, np.ndarray]
+            Output arrays by graph output name, in declared order.
+
+        Raises
+        ------
+        ValueError
+            If the inputs don't match the graph's inputs.
+        """
+        if args and kwargs:
+            raise ValueError("Pass inputs either positionally or by name, not both.")
+        if args:
+            if len(args) != len(self.input_names):
+                raise ValueError(
+                    f"Expected {len(self.input_names)} inputs {self.input_names}, "
+                    f"got {len(args)} positional."
+                )
+            kwargs = dict(zip(self.input_names, args, strict=True))
+        if set(kwargs) != set(self.input_names):
+            raise ValueError(f"Expected inputs {self.input_names}, got {list(kwargs)}.")
+
+        feed: dict[str, np.ndarray] = {}
+        for name, dtype in zip(self.input_names, self.input_dtypes, strict=True):
+            arg = kwargs[name]
+            if name in self.input_qdq:
+                scale, zero_point = self.input_qdq[name]
+                q = np.rint(arg.astype(np.float64) / scale) + zero_point
+                info = np.iinfo(dtype)
+                feed[name] = np.clip(q, info.min, info.max).astype(dtype)
+            else:
+                feed[name] = arg.astype(dtype, copy=False)
+
+        outputs = self.session.run(self.output_names, feed)
+
+        results: dict[str, np.ndarray] = {}
+        for name, out in zip(self.output_names, outputs, strict=True):
+            if name in self.output_qdq:
+                scale, zero_point = self.output_qdq[name]
+                out = ((out.astype(np.int32) - zero_point) * scale).astype(np.float32)
+            results[name] = out
+        return results
+
+
+def _extract_qdq_params(
+    model_path: str, input_names: list[str], output_names: list[str]
+) -> tuple[dict[str, tuple[float, int]], dict[str, tuple[float, int]]]:
+    """Scan the graph for DequantizeLinear (on inputs) / QuantizeLinear (on outputs)
+    nodes to recover each boundary tensor's (scale, zero_point).
+    """
+    try:
+        import onnx
+        from onnx import numpy_helper
+    except ImportError as e:
+        raise ImportError(
+            f"{model_path} has quantized (uint8/uint16) inputs or outputs; reading "
+            "their scale/zero_point needs the `onnx` package. Add `onnx` to your "
+            "app's requirements.txt."
+        ) from e
+
+    graph = onnx.load(model_path, load_external_data=False).graph
+    initializers = {
+        init.name: numpy_helper.to_array(init) for init in graph.initializer
+    }
+
+    input_qdq: dict[str, tuple[float, int]] = {}
+    output_qdq: dict[str, tuple[float, int]] = {}
+    for node in graph.node:
+        if node.op_type == "DequantizeLinear" and node.input[0] in input_names:
+            scale = float(initializers[node.input[1]])
+            zero_point = int(initializers[node.input[2]]) if len(node.input) > 2 else 0
+            input_qdq[node.input[0]] = (scale, zero_point)
+        elif node.op_type == "QuantizeLinear" and node.output[0] in output_names:
+            scale = float(initializers[node.input[1]])
+            zero_point = int(initializers[node.input[2]]) if len(node.input) > 2 else 0
+            output_qdq[node.output[0]] = (scale, zero_point)
+    return input_qdq, output_qdq

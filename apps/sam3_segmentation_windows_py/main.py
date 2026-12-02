@@ -33,7 +33,7 @@ if platform.machine() != "ARM64":
 import numpy as np
 import utils.constants as C
 from qai_hub_apps_utils.bbox_processing import box_xywh_to_xyxy, nms
-from qai_hub_apps_utils.onnxruntime_qnn import open_qnn_session
+from qai_hub_apps_utils.onnxruntime_qnn import OnnxQNNModel
 from tokenizers import Tokenizer
 from utils.draw import draw_predictions
 from utils.input_processing import preprocess_image
@@ -109,14 +109,12 @@ def main(args: argparse.Namespace) -> None:
     image, orig_w, orig_h, x = preprocess_image(args.image)
 
     print("loading vision backbone…")
-    bb = open_qnn_session(args.backbone)
-    f0, f1, f2 = bb.run(
-        ["backbone_fpn_0", "backbone_fpn_1", "backbone_fpn_2"],
-        {"image": x},
-    )
+    bb = OnnxQNNModel(args.backbone)
+    bb_out = bb(image=x)
+    f0, f1, f2 = (bb_out[f"backbone_fpn_{i}"] for i in range(3))
 
     print("loading head…")
-    hd = open_qnn_session(args.head)
+    hd = OnnxQNNModel(args.head)
 
     all_boxes: list[np.ndarray] = []
     all_scores: list[np.ndarray] = []
@@ -124,15 +122,13 @@ def main(args: argparse.Namespace) -> None:
     all_labels: list[str] = []
 
     for i, prompt in enumerate(prompts):
-        pb, sc, pm = hd.run(
-            ["pred_boxes", "scores", "pred_masks"],
-            {
-                "tokenized": token_ids[i : i + 1],
-                "backbone_fpn_0": f0,
-                "backbone_fpn_1": f1,
-                "backbone_fpn_2": f2,
-            },
+        hd_out = hd(
+            tokenized=token_ids[i : i + 1],
+            backbone_fpn_0=f0,
+            backbone_fpn_1=f1,
+            backbone_fpn_2=f2,
         )
+        pb, sc, pm = (hd_out[n] for n in ("pred_boxes", "scores", "pred_masks"))
         s = sc[0]
         print(f"  '{prompt}': scores [{s.min():.3f}..{s.max():.3f}]")
         # box_xywh_to_xyxy returns normalized (x1, y1, x2, y2); scale to pixels.
