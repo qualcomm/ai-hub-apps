@@ -14,10 +14,12 @@ overlaid stays in the "Detected" window until the next capture.
 
 import argparse
 import contextlib
+import dataclasses
 import queue
 import subprocess
 import time
 import warnings
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,7 +45,15 @@ from gi.repository import Gst  # noqa: E402
 DETECTOR_MODEL = "models/easyocr_detector.tflite"
 RECOGNIZER_MODEL = "models/easyocr_recognizer.tflite"
 
+HISTORY_EMPTY_TEXT = "No captures yet. Press 's' to capture."
+
 outq: queue.Queue[np.ndarray] = queue.Queue(maxsize=1)
+
+
+@dataclasses.dataclass(frozen=True)
+class CaptureRecord:
+    image: np.ndarray
+    title: str
 
 
 def on_new_sample(sink: Any) -> Any:
@@ -289,10 +299,27 @@ def main(args: argparse.Namespace) -> None:
             },
         ]
 
+    history: deque[CaptureRecord] = deque(maxlen=max(args.history_size, 0))
+    capture_count = 0
+
+    def refresh_history() -> None:
+        ui.set_images(
+            [record.image for record in history],
+            window=2,
+            max_width=None,
+            titles=[record.title for record in history],
+        )
+        ui.set_text("" if history else HISTORY_EMPTY_TEXT, window=2)
+
+    def clear_history() -> None:
+        history.clear()
+        refresh_history()
+
     def do_capture(frame: np.ndarray | None) -> None:
         """Run OCR on the latest frame and store the result."""
+        nonlocal capture_count
         if frame is None:
-            print("Capture requested but no frame received yet.", flush=True)
+            print("Capture requested but there is no live input.", flush=True)
             return
 
         detections = ocr.run(frame)
@@ -301,18 +328,30 @@ def main(args: argparse.Namespace) -> None:
             draw_box_from_xyxy(
                 annotated, (x0, y0), (x1, y1), color=(0, 255, 0), size=2, text=text
             )
-        ui.set_image(annotated[..., ::-1], window=1, max_width=None)
+        annotated_bgr = annotated[..., ::-1]
+        ui.set_image(annotated_bgr, window=1, max_width=None)
         words = "\n".join(d[4] for d in sorted(detections, key=lambda d: (d[1], d[0])))
-        ui.set_text(
+        caption = (
             f"Captured. {len(detections)} text region(s) detected. "
-            f"Press 's' to re-capture." + (f"\n\n{words}" if words else ""),
-            window=1,
+            "Press 's' to re-capture"
+            + (", 'h' to clear history." if args.history_size > 0 else ".")
+            + (f"\n\n{words}" if words else "")
         )
+        ui.set_text(caption, window=1)
+        if args.history_size > 0:
+            capture_count += 1
+            history.appendleft(
+                CaptureRecord(
+                    image=np.ascontiguousarray(annotated_bgr),
+                    title=f"#{capture_count} {time.strftime('%H:%M:%S')}",
+                )
+            )
+            refresh_history()
         ui.set_sections(_info_sections())
         print(f"Captured frame: {len(detections)} text region(s) detected.", flush=True)
 
         if args.output_image:
-            cv2.imwrite(str(args.output_image), annotated[..., ::-1])
+            cv2.imwrite(str(args.output_image), annotated_bgr)
 
         if args.output_text:
             with open(args.output_text, "w") as f:
@@ -320,9 +359,18 @@ def main(args: argparse.Namespace) -> None:
                     f.write(f"{text}\n")
 
     _latest_frame: np.ndarray | None = None
-    ui.set_windows(1, 2, titles=["Live", "Detected"])
+    if args.history_size > 0:
+        ui.set_windows(
+            1, 3, titles=["Live", "Detected", "History"], col_widths=[2, 2, 1]
+        )
+    else:
+        ui.set_windows(1, 2, titles=["Live", "Detected"])
     ui.set_title(info.name)
     ui.set_text("Press 's' to capture and run OCR on the current frame.", window=1)
+    if args.history_size > 0:
+        ui.set_text(HISTORY_EMPTY_TEXT, window=2)
+        ui.on_keypress("h", clear_history)
+        ui.on_keypress("H", clear_history)
     ui.on_keypress("s", lambda: do_capture(_latest_frame))
     ui.on_keypress("S", lambda: do_capture(_latest_frame))
 
@@ -439,6 +487,15 @@ if __name__ == "__main__":
             "Number of recognizer interpreters, i.e. how many boxes are "
             "recognized in parallel per capture (each loads its own copy of the "
             "recognizer model). 1 recognizes boxes one at a time."
+        ),
+    )
+    parser.add_argument(
+        "--history-size",
+        type=int,
+        default=20,
+        help=(
+            "Keep the last N captures in a History window in the web UI "
+            "(in memory; press 'h' to clear). 0 disables it and hides the window."
         ),
     )
     parser.add_argument(

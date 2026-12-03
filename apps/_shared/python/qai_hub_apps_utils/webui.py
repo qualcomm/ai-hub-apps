@@ -5,9 +5,10 @@
 """Shared Flask-based live-video web UI for Ubuntu-py apps.
 
 A grid of windows (`set_windows`, default 1x1), each showing live video
-(`set_frame`), one still image (`set_image`), or an RTSP stream (`set_rtsp_stream`)
-with a caption (`set_text`); an "Info" side panel (`set_sections`); and browser
-keydown callbacks (`on_keypress`).
+(`set_frame`), one still image (`set_image`), a grid of previews that open full
+size in a pop-up (`set_images`), or an RTSP stream (`set_rtsp_stream`) with a
+caption (`set_text`); an "Info" side panel (`set_sections`); and browser keydown
+callbacks (`on_keypress`).
 
 All state lives on a `WebUI` object with its own Flask app, so an app creates
 one (`ui = WebUI()`, or `WebUI(port=...)`) and drives it (`ui.start_thread()`,
@@ -15,8 +16,8 @@ one (`ui = WebUI()`, or `WebUI(port=...)`) and drives it (`ui.start_thread()`,
 
 SECURITY: the server binds 0.0.0.0. The video stream and state are readable by
 anyone who can reach the port, and any `on_keypress` callback runs for any JSON
-POST to `/keypress`, not just the browser UI. (Cross-origin browser requests are
-blocked: `/keypress` requires a JSON content type and no CORS headers are sent.)
+POST to `/keypress`, not just the browser UI. (Cross-origin browser requests
+are blocked: the route requires a JSON content type and no CORS headers are sent.)
 Only run this on a trusted, isolated network.
 """
 
@@ -28,7 +29,7 @@ import os
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, cast
 
 import cv2
@@ -57,12 +58,29 @@ class _Window:
     frame_id: int = 0
     title: str | None = None
     text: str = ""
-    # True when the window holds one still image (`set_image`) rather than a
-    # live stream, so the client fetches it once instead of opening /stream.
+    # True when `images` is one still image, so the client fetches it once
+    # instead of opening /stream.
     static: bool = False
     # Bumped by every set_rtsp_stream on this window; a reader whose token is no
     # longer current stops, so a window has at most one live RTSP reader.
     rtsp_token: int = 0
+    # (jpeg, title) pairs; one list so it is swapped atomically.
+    images: list[tuple[bytes, str]] | None = None
+
+
+def _encode_jpeg(
+    bgr_frame: cv2.typing.MatLike, jpeg_quality: int, max_width: int | None
+) -> bytes | None:
+    """JPEG-encode `bgr_frame`, downscaling it first if wider than `max_width`."""
+    if max_width is not None and bgr_frame.shape[1] > max_width:
+        height = round(bgr_frame.shape[0] * max_width / bgr_frame.shape[1])
+        bgr_frame = cv2.resize(
+            bgr_frame, (max_width, height), interpolation=cv2.INTER_AREA
+        )
+    ok, jpg = cv2.imencode(
+        ".jpg", bgr_frame, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality]
+    )
+    return jpg.tobytes() if ok else None
 
 
 def _mjpeg_generator(win: _Window) -> Iterator[bytes]:
@@ -100,14 +118,12 @@ class WebUI:
         self._rtsp_readers: list[threading.Thread] = []
 
         self.app.add_url_rule("/", "index", self._index)
-        # Bare /stream aliases window 0 for apps that hardcode it.
-        self.app.add_url_rule(
-            "/stream", "stream_window", self._stream_window, defaults={"window": 0}
-        )
         self.app.add_url_rule(
             "/stream/<int:window>", "stream_window", self._stream_window
         )
-        self.app.add_url_rule("/image/<int:window>", "image_window", self._image_window)
+        self.app.add_url_rule(
+            "/image/<int:window>/<int:index>", "image_window", self._image_window
+        )
         self.app.add_url_rule("/state", "state", self._state)
         self.app.add_url_rule(
             "/keypress", "keypress_route", self._keypress_route, methods=["POST"]
@@ -216,6 +232,30 @@ class WebUI:
         """Publish `bgr_image` as `window`'s still image."""
         self._publish(bgr_image, window, jpeg_quality, max_width, static=True)
 
+    def set_images(
+        self,
+        bgr_images: Sequence[cv2.typing.MatLike],
+        window: int = 0,
+        jpeg_quality: int = 80,
+        max_width: int | None = _DEFAULT_MAX_WIDTH,
+        titles: Sequence[str] | None = None,
+    ) -> None:
+        """Show `bgr_images` as a grid of previews in `window`.
+
+        Clicking a preview opens that image in a pop-up. `titles`, if given, has
+        one caption per image. An empty sequence shows an empty grid, so
+        `set_text` can say why. Each call re-encodes every image, so call it
+        when the images change.
+        """
+        self._publish(
+            list(bgr_images),
+            window,
+            jpeg_quality,
+            max_width,
+            static=True,
+            titles=titles,
+        )
+
     def set_rtsp_stream(
         self,
         url: str,
@@ -279,28 +319,34 @@ class WebUI:
 
     def _publish(
         self,
-        bgr_frame: cv2.typing.MatLike,
+        bgr_frame: cv2.typing.MatLike | Sequence[cv2.typing.MatLike],
         window: int,
         jpeg_quality: int,
         max_width: int | None,
         static: bool,
+        titles: Sequence[str] | None = None,
     ) -> None:
-        """Encode `bgr_frame` and make it `window`'s current image."""
+        """Encode `bgr_frame` (one image, or a list for a preview grid) for `window`."""
         win = self._get_window(window)
         if win is None:
             return
-        if max_width is not None and bgr_frame.shape[1] > max_width:
-            height = round(bgr_frame.shape[0] * max_width / bgr_frame.shape[1])
-            bgr_frame = cv2.resize(
-                bgr_frame, (max_width, height), interpolation=cv2.INTER_AREA
+        grid = isinstance(bgr_frame, list | tuple)
+        frames = list(bgr_frame) if grid else [bgr_frame]
+        if titles is not None and len(titles) != len(frames):
+            raise ValueError(
+                f"titles has {len(titles)} entries, expected {len(frames)}"
             )
-        ok, jpg = cv2.imencode(
-            ".jpg", bgr_frame, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality]
-        )
-        if not ok:
+        images = [
+            (jpeg, titles[i] if titles else "")
+            for i, frame in enumerate(frames)
+            if (jpeg := _encode_jpeg(frame, jpeg_quality, max_width)) is not None
+        ]
+        if not grid and not images:
             return
-        win.latest_jpeg = jpg.tobytes()
-        win.static = static
+        live = not static
+        win.latest_jpeg = images[0][0] if live else None
+        win.images = None if live else images
+        win.static = static and not grid
         win.frame_id += 1
 
     def set_text(self, text: str, window: int = 0) -> None:
@@ -348,20 +394,24 @@ class WebUI:
             _mjpeg_generator(win), mimetype="multipart/x-mixed-replace; boundary=frame"
         )
 
-    def _image_window(self, window: int) -> Response:
-        """Serve `window`'s current image as a plain JPEG (see `set_image`)."""
+    def _image_window(self, window: int, index: int) -> Response:
+        """Serve one image of `window` as a plain JPEG (see `set_image`)."""
         win = self._get_window(window)
-        if win is None or win.latest_jpeg is None:
+        images = win.images if win is not None else None
+        if images is None or index >= len(images):
             return Response(status=404)
-        return Response(win.latest_jpeg, mimetype="image/jpeg")
+        return Response(images[index][0], mimetype="image/jpeg")
 
     def _state(self) -> Response:
         windows = [
             {
                 "text": w.text,
-                "has_frame": w.latest_jpeg is not None,
+                "has_frame": w.latest_jpeg is not None or w.static,
                 "frame": w.frame_id,
                 "static": w.static,
+                "titles": None
+                if w.images is None or w.static
+                else [title for _, title in w.images],
             }
             for w in self._windows
         ]

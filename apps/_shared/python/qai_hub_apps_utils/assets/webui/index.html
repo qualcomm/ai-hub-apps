@@ -210,6 +210,70 @@
         font-variant-numeric: tabular-nums;
       }
 
+      .cell-previews {
+        flex: 1 1 auto;
+        width: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 8px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+        gap: 8px;
+        align-content: start;
+      }
+      .cell-previews[hidden] { display: none; }
+      .preview {
+        padding: 4px;
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        border: 2px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-sunken);
+        cursor: zoom-in;
+      }
+      .preview:hover,
+      .preview:focus-visible { border-color: var(--accent); }
+      .preview img {
+        display: block;
+        width: 100%;
+        height: 72px;
+        object-fit: cover;
+        border-radius: 4px;
+      }
+      .preview .caption {
+        display: block;
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #viewer {
+        max-width: 92vw;
+        max-height: 92vh;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+        color: var(--text);
+      }
+      #viewer::backdrop { background: rgba(13, 17, 23, 0.72); }
+      #viewer img {
+        display: block;
+        max-width: calc(92vw - 24px);
+        max-height: calc(92vh - 64px);
+        cursor: zoom-out;
+      }
+      #viewer .viewer-title {
+        margin: 0 0 8px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
       @media (max-width: 760px) {
         header { padding: 10px 16px; }
         header .logo { width: 150px; height: 16px; }
@@ -235,11 +299,16 @@
           <div class="cell-media" id="cell-media-{{ loop.index0 }}" hidden>
             <img data-window="{{ loop.index0 }}" />
           </div>
+          <div class="cell-previews" id="cell-previews-{{ loop.index0 }}" hidden></div>
           <p class="cell-text" id="win-text-{{ loop.index0 }}"></p>
         </div>
         {% endfor %}
       </div>
     </div>
+    <dialog id="viewer">
+      <p class="viewer-title" id="viewer-title"></p>
+      <img id="viewer-img" alt="" />
+    </dialog>
     <script>
       document.addEventListener('keydown', function (e) {
         fetch('/keypress', {
@@ -296,12 +365,41 @@
       function updateSources(windows) {
         windows.forEach(function (w, i) {
           if (!w.has_frame) return;
-          var src = w.static ? '/image/' + i + '?v=' + w.frame : '/stream/' + i;
+          var src = w.static ? '/image/' + i + '/0?v=' + w.frame : '/stream/' + i;
           if (sources[i] === src) return;
           sources[i] = src;
           document.querySelector('#cell-media-' + i + ' img').src = src;
         });
       }
+
+      // A preview grid is rebuilt only when its window's frame id changes.
+      var previewFrames = {};
+      function renderPreviews(i, w) {
+        var el = document.getElementById('cell-previews-' + i);
+        el.hidden = !w.titles.length;
+        if (previewFrames[i] === w.frame) return;
+        previewFrames[i] = w.frame;
+        el.innerHTML = '';
+        w.titles.forEach(function (title, n) {
+          var item = node('button', 'preview');
+          item.type = 'button';
+          item.title = 'View ' + title;
+          var img = document.createElement('img');
+          img.src = '/image/' + i + '/' + n + '?v=' + w.frame;
+          img.alt = '';
+          item.appendChild(img);
+          if (title) item.appendChild(node('span', 'caption', title));
+          item.addEventListener('click', function () {
+            document.getElementById('viewer-title').textContent = title;
+            document.getElementById('viewer-img').src = '/image/' + i + '/' + n + '?v=' + w.frame;
+            document.getElementById('viewer').showModal();
+          });
+          el.appendChild(item);
+        });
+      }
+      document.getElementById('viewer').addEventListener('click', function () {
+        this.close();
+      });
 
       // Last frame of each window, kept on screen after the server goes away.
       var snapshots = {};
@@ -332,6 +430,7 @@
           updateSources(state.windows);
           snapshotFrames(state.windows);
           state.windows.forEach(function (w, i) {
+            if (w.titles) renderPreviews(i, w);
             document.getElementById('win-text-' + i).textContent = w.text;
             // Hide the <img> until the window has a frame, not a broken image.
             document.getElementById('cell-media-' + i).hidden = !w.has_frame;

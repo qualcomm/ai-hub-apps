@@ -108,6 +108,14 @@ side by side with a "Detected" panel (empty until the first capture). Press
 boxes/text appear in the "Detected" panel and stay there until you press
 's' again.
 
+Each capture is also added to a third **History** window, newest first, as a
+numbered, timed preview. Click one to open the full image in a pop-up (click
+again or press Esc to close).
+Press **'h'** to clear the history. The app keeps the history in memory (lost on
+restart); `--history-size N` sets how many captures are kept (default 20, oldest
+dropped; 0 disables it and removes the History window). Times come from the
+device's clock.
+
 > [!WARNING]
 > The web UI has no authentication and streams the live scanned document/text
 > content, which may contain PII (IDs, invoices, medical forms). Only run this
