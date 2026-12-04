@@ -7,17 +7,19 @@
 A grid of windows (`set_windows`, default 1x1), each showing live video
 (`set_frame`), one still image (`set_image`), a grid of previews that open full
 size in a pop-up (`set_images`), or an RTSP stream (`set_rtsp_stream`) with a
-caption (`set_text`); an "Info" side panel (`set_sections`); and browser keydown
-callbacks (`on_keypress`).
+caption (`set_text`); an "Info" side panel (`set_sections`); browser keydown
+callbacks (`on_keypress`); and click callbacks on a window's image or text
+(`on_click`).
 
 All state lives on a `WebUI` object with its own Flask app, so an app creates
 one (`ui = WebUI()`, or `WebUI(port=...)`) and drives it (`ui.start_thread()`,
 `ui.set_frame(...)`, ...). Several independent servers can coexist.
 
 SECURITY: the server binds 0.0.0.0. The video stream and state are readable by
-anyone who can reach the port, and any `on_keypress` callback runs for any JSON
-POST to `/keypress`, not just the browser UI. (Cross-origin browser requests
-are blocked: the route requires a JSON content type and no CORS headers are sent.)
+anyone who can reach the port, and any `on_keypress` / `on_click` callback runs for
+any JSON POST to `/keypress` / `/click`, not just the browser UI. (Cross-origin
+browser requests are blocked: both require a JSON content type and no CORS headers
+are sent.)
 Only run this on a trusted, isolated network.
 """
 
@@ -25,6 +27,7 @@ import atexit
 import dataclasses
 import inspect
 import logging
+import math
 import os
 import queue
 import threading
@@ -113,6 +116,7 @@ class WebUI:
         self._app_title = "App"
         self._info_sections: list[dict[str, Any]] = []
         self._keypress_callbacks: dict[str, Callable[[], Any]] = {}
+        self._click_callbacks: dict[int, Callable[[float, float], Any]] = {}
         self._server_started = False
         self._callback_queue: queue.Queue[Callable[[], Any]] = queue.Queue()
         self._rtsp_readers: list[threading.Thread] = []
@@ -127,6 +131,9 @@ class WebUI:
         self.app.add_url_rule("/state", "state", self._state)
         self.app.add_url_rule(
             "/keypress", "keypress_route", self._keypress_route, methods=["POST"]
+        )
+        self.app.add_url_rule(
+            "/click", "click_route", self._click_route, methods=["POST"]
         )
 
     def _get_window(self, window: int) -> _Window | None:
@@ -203,6 +210,18 @@ class WebUI:
             self._keypress_callbacks[key] = lambda: one_arg(key)
         else:
             self._keypress_callbacks[key] = cast(Callable[[], Any], callback)
+
+    def on_click(self, window: int, callback: Callable[[float, float], Any]) -> None:
+        """Register `callback(x, y)` to run when the user clicks inside `window`.
+
+        `x` and `y` are the click position as fractions of the innermost content under
+        the click (the displayed image, or the caption text), from 0.0 (left / top) to
+        1.0 (right / bottom); clicks outside it are not sent. The fraction is only
+        meaningful for an image if the page scales it with its aspect ratio kept. The
+        window's cursor becomes a crosshair. Callbacks run like `on_keypress`
+        callbacks, and the endpoint is unauthenticated (see SECURITY).
+        """
+        self._click_callbacks[window] = callback
 
     def set_frame(
         self,
@@ -412,8 +431,9 @@ class WebUI:
                 "titles": None
                 if w.images is None or w.static
                 else [title for _, title in w.images],
+                "clickable": i in self._click_callbacks,
             }
-            for w in self._windows
+            for i, w in enumerate(self._windows)
         ]
         return jsonify({"windows": windows, "sections": self._info_sections})
 
@@ -425,13 +445,37 @@ class WebUI:
             self._callback_queue.put(callback)
         return {"handled": callback is not None}
 
+    def _click_route(self) -> dict[str, bool]:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return {"handled": False}
+        window = data.get("window")
+        callback = (
+            self._click_callbacks.get(window)
+            if isinstance(window, int) and not isinstance(window, bool)
+            else None
+        )
+        position = [
+            float(value)
+            for value in (data.get("x"), data.get("y"))
+            if isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and 0.0 <= value <= 1.0
+        ]
+        if callback is None or len(position) != 2:
+            return {"handled": False}
+        x, y = position
+        self._callback_queue.put(lambda: callback(x, y))
+        return {"handled": True}
+
     def _callback_worker(self) -> None:
         while True:
             job = self._callback_queue.get()
             try:
                 job()
             except Exception:
-                _logger.exception("on_keypress callback raised")
+                _logger.exception("on_keypress/on_click callback raised")
 
     def run_server(self) -> None:
         # Show the host IP (from launch.sh) in the banner, not the container's.

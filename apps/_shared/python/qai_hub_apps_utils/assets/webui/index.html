@@ -293,7 +293,7 @@
       <div class="info-panel" id="info-panel" hidden></div>
       <div class="grid">
         {% for win in windows %}
-        <div class="cell">
+        <div class="cell" data-window="{{ loop.index0 }}">
           {% if loop.first %}<div class="disconnected" id="status" hidden></div>{% endif %}
           {% if win.title %}<div class="cell-title">{{ win.title }}</div>{% endif %}
           <div class="cell-media" id="cell-media-{{ loop.index0 }}" hidden>
@@ -315,6 +315,45 @@
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({key: e.key})
+        });
+      });
+
+      // Click position as fractions (0-1) of the innermost content under the click: the
+      // displayed image of a media cell, or the text element of a text cell. The <img>
+      // is object-fit: scale-down (natural size, shrunk to fit, centred), so its box is
+      // the drawn image, not the element. Returns null outside the content.
+      function contentRect(target) {
+        var rect = target.getBoundingClientRect();
+        if (target.tagName !== 'IMG') return rect;
+        if (!target.naturalWidth) return null;
+        var scale = Math.min(1, rect.width / target.naturalWidth,
+                             rect.height / target.naturalHeight);
+        var w = target.naturalWidth * scale;
+        var h = target.naturalHeight * scale;
+        return {left: rect.left + (rect.width - w) / 2,
+                top: rect.top + (rect.height - h) / 2, width: w, height: h};
+      }
+      function clickFraction(target, clientX, clientY) {
+        var r = contentRect(target);
+        if (!r || !r.width || !r.height) return null;
+        var x = (clientX - r.left) / r.width;
+        var y = (clientY - r.top) / r.height;
+        return (x >= 0 && x <= 1 && y >= 0 && y <= 1) ? {x: x, y: y} : null;
+      }
+
+      var clickable = {};
+      document.querySelectorAll('.cell').forEach(function (cell) {
+        cell.addEventListener('click', function (e) {
+          var win = Number(cell.dataset.window);
+          var target = e.target.closest('.cell-media img, .cell-text');
+          if (!clickable[win] || !target) return;
+          var f = clickFraction(target, e.clientX, e.clientY);
+          if (!f) return;
+          fetch('/click', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({window: win, x: f.x, y: f.y})
+          });
         });
       });
 
@@ -434,6 +473,9 @@
             document.getElementById('win-text-' + i).textContent = w.text;
             // Hide the <img> until the window has a frame, not a broken image.
             document.getElementById('cell-media-' + i).hidden = !w.has_frame;
+            clickable[i] = w.clickable;
+            document.querySelectorAll('.cell')[i].style.cursor =
+              w.clickable ? 'crosshair' : '';
           });
         }).catch(function () {
           if (failingSince === null) failingSince = Date.now();

@@ -1,0 +1,29 @@
+name: ACT Robot Policy
+id: act_ubuntu_py
+license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
+license_type: bsd-3-clause
+runtime: tflite
+status: unpublished
+domain: 'Computer Vision'
+headline: 'On-device robot manipulation policy with TFLite'
+description: 'A sample app for Ubuntu running the ACT (Action Chunking with Transformers) robot policy via TFLite Runtime. A simulated bimanual robot (MuJoCo) feeds the model its joint positions and a camera image; the model predicts the next 100 joint targets on the NPU, and the robot hands a cube from one arm to the other. The simulation is streamed to a minimal web interface.'
+precisions: [float]
+app_type: 'ubuntu'
+static_img_filename: 'ACT.png'
+app_repo_relative_path: 'act_ubuntu_py'
+supported_models:
+  components:
+    - name: policy
+      dst_path: 'models/act.tflite'
+      aihm_model_ids: ['act']
+os:
+  name: Ubuntu
+  version: 24.04+
+languages: ['Python']
+base_docker: ubuntu.dockerfile
+use_case: 'Robotics'
+supported_devices:
+  - name: "Arduino VENTUNO Q"
+    status: "Tested"
+  - name: "Dragonwing IQ-9075 EVK"
+    status: "Not Tested"
