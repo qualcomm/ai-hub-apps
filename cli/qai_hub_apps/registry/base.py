@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from packaging.version import Version
 from prettytable import PrettyTable
+from qai_hub_models_cli.errors import AssetNotFoundError
 from qai_hub_models_cli.fetch import get_asset_url
 from qai_hub_models_cli.proto.model_metadata_pb2 import (
     ModelFileMetadata,
     ModelMetadata,
 )
-from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
 from qai_hub_models_cli.utils import (
     download,
     extract_zip_file,

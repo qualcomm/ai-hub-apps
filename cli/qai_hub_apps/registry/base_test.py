@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from qai_hub_models_cli.proto_helpers.release_assets import AssetNotFoundError
+from qai_hub_models_cli.errors import AssetNotFoundError
 
 from qai_hub_apps.configs.app_yaml import AppLanguage, AppType, AppUrl
 from qai_hub_apps.configs.manifest import MANIFEST_FILENAME, Manifest, ModelProvenance

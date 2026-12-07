@@ -29,15 +29,18 @@ from pathlib import PurePosixPath
 
 import pytest
 from packaging.version import Version
-from qai_hub_models_cli.proto.info_pb2 import ModelUseCase
+from qai_hub_models_cli.errors import AssetNotFoundError
+from qai_hub_models_cli.proto.model_manifest_pb2 import ModelUseCase
 from qai_hub_models_cli.proto.model_metadata_pb2 import ModelMetadata
-from qai_hub_models_cli.proto_helpers.manifest import get_manifest, get_manifest_entry
 from qai_hub_models_cli.proto_helpers.model_metadata import get_model_metadata
-from qai_hub_models_cli.proto_helpers.platform import get_platform
-from qai_hub_models_cli.proto_helpers.release_assets import (
-    AssetNotFoundError,
+from qai_hub_models_cli.proto_helpers.model_release_assets import (
     filter_release_assets,
     get_model_release_assets,
+)
+from qai_hub_models_cli.proto_helpers.platform import get_platform
+from qai_hub_models_cli.proto_helpers.release_manifest import (
+    get_release_manifest,
+    get_release_manifest_entry,
 )
 from qai_hub_models_cli.versions import CURRENT_VERSION
 
@@ -121,7 +124,7 @@ def test_supported_models(app_info: AppInfoInternal) -> None:
     seed = listed[0]  # the first model ID is the one tested on-device
     listed_set = set(listed)
     try:
-        seed_use_case = get_manifest_entry(seed, version=version).use_case
+        seed_use_case = get_release_manifest_entry(seed, version=version).use_case
     except KeyError:
         seed_use_case = ModelUseCase.MODEL_USE_CASE_UNSPECIFIED
 
@@ -129,7 +132,7 @@ def test_supported_models(app_info: AppInfoInternal) -> None:
     # use_case was added to the manifest in a later release; older versions leave
     # it UNSPECIFIED for every model, so skip suggestions when it isn't set.
     if seed_use_case != ModelUseCase.MODEL_USE_CASE_UNSPECIFIED:
-        for entry in get_manifest(version).models:
+        for entry in get_release_manifest(version).models:
             if entry.id in listed_set or entry.use_case != seed_use_case:
                 continue
             # Skip export-only models when suggesting
