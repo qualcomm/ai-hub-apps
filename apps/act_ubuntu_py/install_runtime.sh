@@ -19,10 +19,14 @@ $SUDO apt-add-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
 $SUDO apt-get update -q
 
 # libegl1 + libgles2: MuJoCo renders headless through EGL.
+# libegl-mesa0 + libgl1-mesa-dri: Mesa's EGL vendor and drivers (freedreno,
+# llvmpipe), which provide the desktop OpenGL MuJoCo needs.
 # qcom-fastrpc1: the FastRPC libraries the HTP needs inside the container.
 install_apt_pkgs \
     libegl1 \
     libgles2 \
+    libegl-mesa0 \
+    libgl1-mesa-dri \
     qcom-fastrpc1
 
 install_apt_pkg unzip

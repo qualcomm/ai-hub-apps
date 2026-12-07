@@ -18,6 +18,8 @@ from qai_hub_apps_utils.platform import get_current_device
 from qai_hub_apps_utils.webui import WebUI
 from utils.model_io_processing import postprocess, preprocess
 
+MESA_EGL_VENDOR_FILE = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+
 
 def build_interpreter(
     model_path: str, args: argparse.Namespace
@@ -79,6 +81,10 @@ def main(args: argparse.Namespace) -> None:
 
     # MuJoCo reads MUJOCO_GL when it is first imported.
     os.environ.setdefault("MUJOCO_GL", "egl")
+    # MuJoCo needs desktop OpenGL; the proprietary Adreno EGL driver is GLES-only
+    # and, when it initializes, is picked before Mesa. Restrict EGL to Mesa.
+    if Path(MESA_EGL_VENDOR_FILE).is_file():
+        os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL_VENDOR_FILE)
     from utils.sim_env import TransferCubeSim, cube_full_pos
 
     models_dir = Path("models")
