@@ -92,6 +92,7 @@ __NOTE: Some of these apps will run without NPU acceleration on non-Snapdragon®
 | [Image Colourization](apps/colourization_ubuntu_py) | Python | TensorFlow Lite | GStreamer |
 | [Depth Estimation](apps/depth_estimation_ubuntu_py) | Python | TensorFlow Lite | GStreamer |
 | [Video Classification](apps/video_classification_ubuntu_py) | Python | TensorFlow Lite | |
+| [ACT Robot Policy](apps/act_ubuntu_py) | Python | TensorFlow Lite | MuJoCo |
 <!-- /UBUNTU_APPS -->
 
 <!-- IMSDK_APPS -->

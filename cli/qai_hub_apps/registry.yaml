@@ -1,6 +1,30 @@
 schema_version: '1.3'
 min_cli_version: 0.42.0
 apps:
+- name: ACT Robot Policy
+  id: act_ubuntu_py
+  status: published
+  headline: On-device robot manipulation policy with TFLite
+  description: A sample app for Ubuntu running the ACT (Action Chunking with Transformers) robot policy via TFLite Runtime. A simulated bimanual robot (MuJoCo) feeds the model its joint positions and a camera image; the model predicts the next 100 joint targets on the NPU, and the robot hands a cube from one arm to the other. The simulation is streamed to a minimal web interface.
+  domain: Computer Vision
+  use_case: Robotics
+  app_repo_url: https://github.com/qualcomm/ai-hub-apps/tree/main/apps/act_ubuntu_py
+  app_type: ubuntu
+  runtime:
+  - tflite
+  precisions:
+  - float
+  supported_models:
+    components:
+    - name: policy
+      dst_path: models/act.tflite
+      aihm_model_ids:
+      - act
+  languages:
+  - Python
+  supported_devices:
+  - Arduino VENTUNO Q
+  - Dragonwing IQ-9075 EVK
 - name: Image Colourization
   id: colourization_ubuntu_py
   status: published
