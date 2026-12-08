@@ -1,0 +1,28 @@
+name: Super Resolution Windows
+id: super_resolution_windows_cpp
+license_url: https://github.com/qualcomm/ai-hub-apps/blob/main/LICENSE
+license_type: bsd-3-clause
+models: ['esrgan', 'quicksrnetlarge', 'quicksrnetmedium', 'quicksrnetsmall', 'real_esrgan_general_x4v3', 'real_esrgan_x4plus', 'sesr_m5', 'xlsr']
+supported_models:
+  components:
+    - name: upscaler
+      dst_path: 'assets/models/super_resolution.onnx'
+      aihm_model_ids: ['xlsr']
+runtime: onnx
+status: published
+domain: 'Computer Vision'
+headline: 'High-performance image enhancement on Snapdragon® NPUs'
+description: 'A sample CLI app for Windows integrating the XLSR model via ONNX Runtime. It highlights how the QNN execution provider accelerates image processing.'
+precisions: [float]
+app_type: 'windows'
+static_img_filename: 'app_screen.png'
+base_docker: windows.dockerfile
+app_repo_relative_path: "super_resolution_windows_cpp"
+os:
+  name: Windows
+  version: 11+
+languages: ['C++']
+use_case: 'Super Resolution'
+supported_devices:
+  - name: "Snapdragon X Elite CRD"
+    status: "Tested"
