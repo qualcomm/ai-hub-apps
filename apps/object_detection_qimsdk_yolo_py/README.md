@@ -90,7 +90,7 @@ contract below.
 
 All 17 cases passed a historical file-to-MP4 device sweep at 35% confidence with
 temporary test instrumentation. That instrumentation is not part of this app;
-the default detection cutoff is now 35%. These historical results do not establish
+the default detection cutoff is now 51%. These historical results do not establish
 a fresh pass of the cleaned app or all-frame semantic accuracy.
 
 W8A8 exports must expose real-valued boxes and scores: casting raw uint8 outputs
@@ -202,7 +202,7 @@ startup as `[info] input (...)`.
   Use exports that include the detector's output decoding, not raw prediction heads.
   Any other tensor count is an error. Tensor casting does not apply affine
   dequantization; supply real-valued boxes and scores, including for W8A8 models.
-- Detection settings: score threshold `0.35`, IoU threshold `0.50`, and every
+- Detection settings: score threshold `0.51`, IoU threshold `0.50`, and every
   class drawn in green (labels files carry no colors).
 - The `file` input assumes H.264 in MP4 (`qtdemux` + `h264parse` + `v4l2h264dec`
   hardware decode).

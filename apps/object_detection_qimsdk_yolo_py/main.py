@@ -70,7 +70,7 @@ class HelpOnErrorArgumentParser(argparse.ArgumentParser):
         sys.exit(2)
 
 
-SCORE_THRESHOLD_DEFAULT = 0.35
+SCORE_THRESHOLD_DEFAULT = 0.51
 IOU_THRESHOLD_DEFAULT = 0.5
 
 DEFAULT_LABEL_NAME = "unknown"
