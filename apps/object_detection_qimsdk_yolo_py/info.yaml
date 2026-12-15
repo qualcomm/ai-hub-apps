@@ -7,7 +7,7 @@ status: published
 domain: 'Computer Vision'
 headline: 'Yolo Object Detection with QIM SDK'
 description: 'A sample application using QIM SDK python app builder for object detection via TFLite Runtime. It uses hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU to detect objects and draw bounding boxes and labels on each frame. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP'
-precisions: [float]
+precisions: [float, w8a8]
 app_type: 'imsdk'
 static_img_filename: 'app_screen.png'
 app_repo_relative_path: 'object_detection_qimsdk_yolo_py'
@@ -28,6 +28,10 @@ supported_models:
         - 'yolov10_det'
         - 'yolov11_det'
         - 'yolor'
+        - 'detr_resnet101'
+        - 'detr_resnet50'
+        - 'conditional_detr_resnet50'
+        - 'rtmdet'
 os:
   name: Ubuntu
   version: 24.04+

@@ -35,7 +35,7 @@ from qimsdk import (
 
 MODEL_FILE = "classifier.tflite"
 LABELS_FILE = "labels.txt"
-POSTPROCESS_MODULE = "mobilenet"
+POSTPROCESS_MODULE = "mobilenet-softmax"
 
 
 def log_classification_results(pad: Any, info: Any, errors: list[Exception]) -> Any:

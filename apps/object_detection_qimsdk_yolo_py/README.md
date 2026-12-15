@@ -26,18 +26,78 @@ cd ~/object_detection_qimsdk_yolo_py
 
 > [!NOTE]
 > To use a model you exported yourself with [AI Hub Models](https://github.com/qualcomm/ai-hub-models),
-> pass the exported model path to `--model` in place of a model ID. The CLI places the exported
-> assets into the app automatically:
+> pass the exported asset directory to `--model-path`. The CLI places the model and
+> matching supplementary assets into the app automatically:
 >
 > ```bash
-> qai-hub-apps fetch object_detection_qimsdk_yolo_py --model <path/to/exported_model>
+> qai-hub-apps fetch object_detection_qimsdk_yolo_py --model-path /absolute/path/to/exported_model
 > ```
 
 ### Option B: Cloning the Repo
 
-If you cloned the release branch, the app directory is already self-contained — but **model weights are not included**. Download a compatible model (YOLOX, YOLOv8 Detection or YOLO26 Detection) from [AI Hub Models](https://aihub.qualcomm.com/iot/models), unzip the bundle and copy these files into the app before running:
+If you cloned the release branch, the app directory is already self-contained — but **model weights are not included**. Obtain a compatible TFLite export for a family in the table below from [AI Hub Models](https://aihub.qualcomm.com/iot/models), unzip the bundle and copy these files into the app before running:
 - `models/detector.tflite` (the model file, renamed)
 - `models/labels.txt`
+
+## Supported model families and TFLite variants
+
+The app configures **13 families**, including four additions from the
+[IMSDK object-detection page](https://imsdkdocs.qualcomm.com/supportedmodels/object-detection)
+that share its `yolov8` module mapping. `foot_track_net` uses `qpd` and is not included.
+The mapping identifies candidates; this app still uses its custom Python callback,
+not the native `yolov8` module.
+
+| Family | TFLite precision variants | Asset path |
+|---|---|---|
+| `yolox` | Float32, W8A8 | Published assets |
+| `yolov8_det` | Float32, W8A8 | Local export (license-restricted) |
+| `yolo26_det` | Float32 | Local export (license-restricted) |
+| `yolov5` | Float32 | Local export (license-restricted) |
+| `yolov6` | Float32 | Local export (license-restricted) |
+| `yolov7` | Float32, W8A8 | Local export (license-restricted) |
+| `yolov10_det` | Float32 | Local export (license-restricted) |
+| `yolov11_det` | Float32, W8A8 | Local export (license-restricted) |
+| `yolor` | Float32 | Local export (license-restricted) |
+| `detr_resnet101` | Float32 | Published assets |
+| `detr_resnet50` | Float32 | Published assets |
+| `conditional_detr_resnet50` | Float32 | Published assets |
+| `rtmdet` | Float32 | Local export (license-restricted) |
+
+This is **17 family/precision cases**: 13 Float32 and four W8A8.
+The table uses AI Hub Models 0.68.0 TFLite performance records and release
+assets. Profiling records establish upstream variant availability, not validation
+in this app. RF-DETR is excluded because it has no TFLite asset or TFLite
+performance record in 0.68.0; its current ONNX/DLC variants are outside this
+app's scope. Restricted models have no public binaries but are included for
+local exports. Use the labels supplied with each export; DETR label indices
+must not be remapped to a compact YOLO class list.
+
+The metadata lists the union of supported TFLite precisions, with `float` first.
+Fetching by model ID uses that first precision; it does not fetch every precision
+or imply that every family has a quantized export. For another precision, export
+that variant with AI Hub Models and use the existing local-asset path:
+
+```bash
+qai-hub-apps fetch object_detection_qimsdk_yolo_py --model-path /absolute/path/to/model-tflite-w8a8 --output-dir /absolute/path/to/apps
+```
+
+Supply an exported asset directory containing `metadata.json`, the TFLite model,
+and its matching `labels.txt`. Restricted families are included for user-supplied
+models even when a model-ID download is unavailable. Licensing is the user's
+responsibility; adding an ID does not create a public download or convert an
+ONNX/DLC model into TFLite. Verify each supplied export against the tensor
+contract below.
+
+All 17 cases passed a historical file-to-MP4 device sweep at 35% confidence with
+temporary test instrumentation. That instrumentation is not part of this app;
+the default detection cutoff is now 35%. These historical results do not establish
+a fresh pass of the cleaned app or all-frame semantic accuracy.
+
+W8A8 exports must expose real-valued boxes and scores: casting raw uint8 outputs
+to float32 does not dequantize them. The tested YOLOv7, YOLOv8 and YOLOv11 W8A8
+exports were recompiled from their quantized targets with float image/box/score
+boundaries while retaining quantized weights and activations. Their original
+raw-uint8 box/score exports are not compatible with this callback.
 
 ## Build
 
@@ -137,9 +197,12 @@ startup as `[info] input (...)`.
   `detector.tflite` and `labels.txt`, one class name per line where the line
   index is the class id. `qai-hub-apps fetch` places both there.
 - The postprocess callback assumes the model emits **3 output tensors** in the
-  order bboxes, scores, class ids, which the quantized AI Hub exports of YOLOX,
-  YOLOv8 Detection and YOLO26 Detection provide. Any other count is an error.
-- Detection settings: score threshold `0.70`, IoU threshold `0.50`, and every
+  order bboxes, scores, class ids. Boxes must be XYXY in model-input pixels,
+  scores must be probabilities, and class ids must index the accompanying labels.
+  Use exports that include the detector's output decoding, not raw prediction heads.
+  Any other tensor count is an error. Tensor casting does not apply affine
+  dequantization; supply real-valued boxes and scores, including for W8A8 models.
+- Detection settings: score threshold `0.35`, IoU threshold `0.50`, and every
   class drawn in green (labels files carry no colors).
 - The `file` input assumes H.264 in MP4 (`qtdemux` + `h264parse` + `v4l2h264dec`
   hardware decode).

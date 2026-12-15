@@ -240,6 +240,27 @@ apps:
       - sequencer2d
       - levit
       - mobile_vit
+      - googlenet
+      - resnet101
+      - resnet50
+      - inception_v3
+      - mobilenet_v2
+      - regnet
+      - resnet18
+      - resnext50
+      - shufflenet_v2
+      - squeezenet1_1
+      - wideresnet50
+      - dla102x
+      - resnext101
+      - vit
+      - efficientvit_b2_cls
+      - efficientvit_l2_cls
+      - densenet121
+      - mobilenet_v3_large
+      - mobilenet_v3_small
+      - efficientformer
+      - nasnet
   languages:
   - Python
   supported_devices:
@@ -421,6 +442,7 @@ apps:
   - tflite
   precisions:
   - float
+  - w8a8
   supported_models:
     components:
     - name: detector
@@ -435,6 +457,10 @@ apps:
       - yolov10_det
       - yolov11_det
       - yolor
+      - detr_resnet101
+      - detr_resnet50
+      - conditional_detr_resnet50
+      - rtmdet
     supplementary_files:
     - name: labels.txt
       dst_path: models/labels.txt
