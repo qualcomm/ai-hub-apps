@@ -1,0 +1,15 @@
+##
+## Placeholder so the workflow shows up in the Actions UI. The real workflow is on
+## dev/manupill/add-new-docker-image-flow: pick that branch in "Run workflow".
+##
+
+name: Publish Docker Images
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hello:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Placeholder. Run this workflow from the branch that defines it."
