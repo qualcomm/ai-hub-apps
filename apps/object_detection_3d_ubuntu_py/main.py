@@ -227,7 +227,8 @@ def run_inference(
         )
         if decoded is None:
             continue
-        results.append((*decoded, label))
+        orientation, dimensions, center = decoded
+        results.append((orientation, dimensions, center, label))
 
     return results
 
