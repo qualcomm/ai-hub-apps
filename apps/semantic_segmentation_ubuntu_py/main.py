@@ -90,6 +90,7 @@ def _set_input(
                 rgb_input.astype(np.float32) / 255.0,
                 zero_points=zero_points,
                 scales=scales,
+                dtype=dtype,
             )
     else:
         # Float model expects RGB in [0, 1].
