@@ -17,7 +17,8 @@ def dequantize(
 
 
 def quantize(
-    values: np.ndarray, zero_points: np.ndarray, scales: np.ndarray
+    values: np.ndarray, zero_points: np.ndarray, scales: np.ndarray,
+    dtype: type[np.integer] = np.uint8,
 ) -> np.ndarray:
     v = np.asarray(values, dtype=np.float32)
     z = np.asarray(zero_points, dtype=np.int32)
@@ -25,7 +26,7 @@ def quantize(
 
     q_float = np.rint(v / s) + z
 
-    info = np.iinfo(np.uint8)
+    info = np.iinfo(dtype)
     q_clipped = np.clip(q_float, info.min, info.max)
 
-    return q_clipped.astype(np.uint8, copy=False)
+    return q_clipped.astype(dtype, copy=False)
