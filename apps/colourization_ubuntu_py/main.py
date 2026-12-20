@@ -86,6 +86,7 @@ def _set_input(
             normalized_input,
             zero_points=detail["quantization_parameters"]["zero_points"],
             scales=detail["quantization_parameters"]["scales"],
+            dtype=detail["dtype"],
         )
     else:
         input_val = normalized_input.astype(detail["dtype"])
