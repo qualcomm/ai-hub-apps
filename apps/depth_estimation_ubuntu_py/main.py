@@ -90,6 +90,7 @@ def _set_input(
             normalized,
             zero_points=detail["quantization_parameters"]["zero_points"],
             scales=detail["quantization_parameters"]["scales"],
+            dtype=detail["dtype"],
         )
     else:
         input_val = (rgb_input.astype(np.float32) / 255.0).astype(detail["dtype"])
