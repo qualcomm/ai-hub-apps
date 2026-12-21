@@ -3,7 +3,7 @@
 A sample application using QIM SDK Python app builder for image classification
 via TFLite Runtime. It combines hardware-accelerated video decoding and encoding,
 GPU preprocessing, and AI inference on the NPU with native
-`qtimlpostprocess module=mobilenet`. File or USB camera input can be saved as
+`qtimlpostprocess module=mobilenet-softmax`. File or USB camera input can be saved as
 annotated MP4 or served over RTSP with browser preview.
 
 ## Requirements
@@ -34,13 +34,13 @@ cd ~/image_classification_qimsdk_mobilenet_py
 ### Option B: Cloning the Repo
 
 If you cloned the `release` branch of the [AI Hub Apps repository](https://github.com/qualcomm/ai-hub-apps/tree/release),
-the app directory is already self-containedâ€”but **model weights are not included**.
+the app directory is already self-contained—but **model weights are not included**.
 Download a compatible TFLite model (for example, EfficientNet-B0, ConvNext-Tiny,
 or GPUNet) from [AI Hub Models](https://aihub.qualcomm.com/iot/models), unzip the
 bundle, and copy these files into the app before running:
 
-- `models/classifier.tflite` â€” the model file, renamed.
-- `models/labels.txt` â€” the labels from the same model export.
+- `models/classifier.tflite` — the model file, renamed.
+- `models/labels.txt` — the labels from the same model export.
 
 See **Model Compatibility** below for the supported model/precision combinations.
 
@@ -58,22 +58,41 @@ CDI and environment files to `/etc/cdi/qimsdk.json` and
 
 ## Model Compatibility
 
-The postprocessing module is fixed to `mobilenet`. No custom Python tensor
-postprocessing, ONNX runtime, `mobilenet-softmax`, or local display sink is used.
+The postprocessing module is fixed to `mobilenet-softmax` to convert logits
+into probabilities. No custom Python tensor postprocessing, ONNX runtime,
+or local display sink is used.
 
-| Model | Visually validated TFLite precision |
+| Model | Supported TFLite precision |
 |---|---|
 | EfficientNet-B0 | Float32 |
-| ConvNext-Base | Float32 |
 | ConvNext-Tiny | Float32, W8A8 |
 | EfficientNet-V2-s | Float32 |
 | Beit | Float32 |
-| MNASNet05 | Float32 |
 | EfficientNet-B4 | Float32 |
 | GPUNet | Float32, W8A8 |
 | Sequencer2D | Float32, W8A8 |
 | LeViT | Float32 |
 | Mobile-VIT | Float32 |
+| GoogLeNet | Float32 |
+| ResNet101 | Float32 |
+| ResNet50 | Float32 |
+| Inception-V3 | Float32 |
+| MobileNet-V2 | Float32 |
+| RegNet | Float32 |
+| ResNet18 | Float32 |
+| ResNeXt50 | Float32 |
+| SqueezeNet-1.1 | Float32 |
+| WideResNet50 | Float32 |
+| DLA102x | Float32 |
+| ResNeXt101 | Float32 |
+| ViT | Float32 |
+| EfficientViT-B2-Cls | Float32 |
+| EfficientViT-L2-Cls | Float32 |
+| DenseNet121 | Float32 |
+| MobileNet-V3-Large | Float32 |
+| MobileNet-V3-Small | Float32 |
+| EfficientFormer | Float32 |
+| NASNet | Float32 |
 
 ## Run
 
@@ -145,7 +164,7 @@ queue, and NV12 normalization. USB input uses v4l2src, YUY2 caps, qtivtransform,
 and NV12 caps. A tee splits video from preprocessing/inference/classification.
 
 The AI branch runs qtimlvconverter, TFLite with the QNN HTP external delegate,
-and native mobilenet postprocessing. TextFilter carries classification metadata
+and native mobilenet-softmax postprocessing. TextFilter carries classification metadata
 into qtimetamux. The video branch includes a private NV12 buffer copy before
 metadata attachment. qtivoverlay draws the labels; H.264 hardware encoding feeds
 either mp4mux/filesink or qtirtspbin. RTSP uses config-interval=1 and mode=sync.
@@ -158,7 +177,7 @@ flowchart TD
     USB[v4l2src] --> Y[YUY2] --> CONV[qtivtransform] --> NV
     NV --> SPLIT[tee]
     SPLIT --> QV[queue] --> COPY[qtivtransform] --> NV2[NV12] --> MUX[qtimetamux]
-    SPLIT --> QA[queue] --> PRE[qtimlvconverter] --> QI[queue] --> INF[qtimltflite NPU] --> QP[queue] --> POST[qtimlpostprocess mobilenet] --> TEXT[TextFilter] --> MUX
+    SPLIT --> QA[queue] --> PRE[qtimlvconverter] --> QI[queue] --> INF[qtimltflite NPU] --> QP[queue] --> POST[qtimlpostprocess mobilenet-softmax] --> TEXT[TextFilter] --> MUX
     MUX --> QO[queue] --> OVERLAY[qtivoverlay] --> ENC[v4l2h264enc] --> PARSE[h264parse]
     PARSE --> MP4[mp4mux] --> FILE[filesink]
     PARSE --> RTSP[qtirtspbin]

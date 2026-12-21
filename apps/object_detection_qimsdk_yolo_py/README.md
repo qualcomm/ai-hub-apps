@@ -39,6 +39,21 @@ If you cloned the release branch, the app directory is already self-contained â€
 - `models/detector.tflite` (the model file, renamed)
 - `models/labels.txt`
 
+## Supported Models
+
+| Model | Supported TFLite precision |
+|---|---|
+| `yolox` | Float32 |
+| `yolov8_det` | Float32 |
+| `yolo26_det` | Float32 |
+| `yolov5` | Float32 |
+| `yolov6` | Float32 |
+| `yolov7` | Float32 |
+| `yolov10_det` | Float32 |
+| `yolov11_det` | Float32 |
+| `yolor` | Float32 |
+| `rtmdet` | Float32 |
+
 ## Build
 
 ### Install Docker
@@ -137,9 +152,8 @@ startup as `[info] input (...)`.
   `detector.tflite` and `labels.txt`, one class name per line where the line
   index is the class id. `qai-hub-apps fetch` places both there.
 - The postprocess callback assumes the model emits **3 output tensors** in the
-  order bboxes, scores, class ids, which the quantized AI Hub exports of YOLOX,
-  YOLOv8 Detection and YOLO26 Detection provide. Any other count is an error.
-- Detection settings: score threshold `0.70`, IoU threshold `0.50`, and every
+  order bboxes, scores, class ids. Any other count is an error.
+- Detection settings: score threshold `0.51`, IoU threshold `0.50`, and every
   class drawn in green (labels files carry no colors).
 - The `file` input assumes H.264 in MP4 (`qtdemux` + `h264parse` + `v4l2h264dec`
   hardware decode).

@@ -35,7 +35,7 @@ from qimsdk import (
 
 MODEL_FILE = "classifier.tflite"
 LABELS_FILE = "labels.txt"
-POSTPROCESS_MODULE = "mobilenet"
+POSTPROCESS_MODULE = "mobilenet-softmax"
 
 
 def log_classification_results(pad: Any, info: Any, errors: list[Exception]) -> Any:
@@ -119,7 +119,12 @@ def create_and_execute_pipeline(
         tflite_htp_inference(f"{model_base_path}/{MODEL_FILE}"),
         Element("queue", "q_post"),
         Element("qtimlpostprocess", "postprocessing").set(
-            "module", POSTPROCESS_MODULE, "labels", f"{model_base_path}/{LABELS_FILE}"
+            "module",
+            POSTPROCESS_MODULE,
+            "labels",
+            f"{model_base_path}/{LABELS_FILE}",
+            "results",
+            10,
         ),
         Element("qtimetamux", "metamux"),
         Element("queue", "q_overlay"),

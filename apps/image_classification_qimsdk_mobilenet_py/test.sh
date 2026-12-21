@@ -42,7 +42,7 @@ if [ -z "$predictions" ]; then
     echo "::error::No classification predictions found in app output." >&2
     exit 1
 fi
-for expected in 'monitor|screen|desktop\.computer' 'mouse' 'cup|coffee\.mug'; do
+for expected in 'monitor|screen|desktop\.computer' 'mouse' 'cup|coffee[ .]mug'; do
     if ! printf '%s\n' "$predictions" | grep -E "\"label\": \"($expected)\"" >/dev/null; then
         echo "::error::Expected classification label ($expected) not found." >&2
         exit 1

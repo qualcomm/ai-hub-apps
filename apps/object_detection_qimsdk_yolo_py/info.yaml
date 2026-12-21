@@ -5,7 +5,7 @@ license_type: bsd-3-clause
 runtime: tflite
 status: published
 domain: 'Computer Vision'
-headline: 'Yolo Object Detection with QIM SDK'
+headline: 'Object Detection with QIM SDK'
 description: 'A sample application using QIM SDK python app builder for object detection via TFLite Runtime. It uses hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU to detect objects and draw bounding boxes and labels on each frame. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP'
 precisions: [float]
 app_type: 'imsdk'
@@ -28,6 +28,7 @@ supported_models:
         - 'yolov10_det'
         - 'yolov11_det'
         - 'yolor'
+        - 'rtmdet'
 os:
   name: Ubuntu
   version: 24.04+

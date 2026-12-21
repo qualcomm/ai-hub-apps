@@ -230,16 +230,34 @@ apps:
       dst_path: models/classifier.tflite
       aihm_model_ids:
       - efficientnet_b0
-      - convnext_base
       - convnext_tiny
       - efficientnet_v2_s
       - beit
-      - mnasnet05
       - efficientnet_b4
       - gpunet
       - sequencer2d
       - levit
       - mobile_vit
+      - googlenet
+      - resnet101
+      - resnet50
+      - inception_v3
+      - mobilenet_v2
+      - regnet
+      - resnet18
+      - resnext50
+      - squeezenet1_1
+      - wideresnet50
+      - dla102x
+      - resnext101
+      - vit
+      - efficientvit_b2_cls
+      - efficientvit_l2_cls
+      - densenet121
+      - mobilenet_v3_large
+      - mobilenet_v3_small
+      - efficientformer
+      - nasnet
   languages:
   - Python
   supported_devices:
@@ -411,7 +429,7 @@ apps:
 - name: Object Detection with QIM SDK
   id: object_detection_qimsdk_yolo_py
   status: published
-  headline: Yolo Object Detection with QIM SDK
+  headline: Object Detection with QIM SDK
   description: A sample application using QIM SDK python app builder for object detection via TFLite Runtime. It uses hardware-accelerated video decoding and encoding, GPU preprocessing, and AI inference on the NPU to detect objects and draw bounding boxes and labels on each frame. It handles video file or USB camera input, with annotated output saved to MP4 or streamed over RTSP
   domain: Computer Vision
   use_case: Object Detection
@@ -435,6 +453,7 @@ apps:
       - yolov10_det
       - yolov11_det
       - yolor
+      - rtmdet
     supplementary_files:
     - name: labels.txt
       dst_path: models/labels.txt
